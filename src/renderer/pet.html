@@ -8,10 +8,46 @@
     />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Rovia Pet</title>
-    <link rel="stylesheet" href="./pet.css?v=20260405-04" />
+    <link rel="stylesheet" href="./pet.css?v=20260405-09" />
   </head>
   <body>
     <main id="pet-shell" class="pet-shell" data-status="Idle" data-menu-open="false">
+      <section id="pet-camera-box" class="pet-camera-box" aria-label="Camera preview" hidden>
+        <div class="pet-camera-topbar">
+          <span class="pet-camera-pill">CAM</span>
+          <button
+            id="pet-camera-collapse"
+            class="pet-camera-collapse"
+            type="button"
+            aria-label="折叠摄像头"
+            title="折叠摄像头"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M7 14.5 12 9.5l5 5"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+              />
+            </svg>
+          </button>
+        </div>
+        <div class="pet-camera-frame">
+          <video
+            id="pet-camera-preview"
+            class="pet-camera-preview"
+            autoplay
+            playsinline
+            muted
+          ></video>
+          <div id="pet-camera-empty" class="pet-camera-empty">
+            <span id="pet-camera-copy" class="pet-camera-copy">正在连接摄像头...</span>
+          </div>
+        </div>
+      </section>
+
       <section id="pet-stage" class="pet-stage" aria-label="Rovia Desktop Pet">
         <div class="pet-blob-shell">
           <div id="pet-blob-root" class="pet-blob-root" aria-hidden="true"></div>
@@ -98,7 +134,7 @@
       <div id="pet-live" class="sr-only" aria-live="polite"></div>
     </main>
 
-    <script type="module" src="./pet-blob.js?v=20260405-04"></script>
-    <script type="module" src="./pet.js?v=20260405-04"></script>
+    <script type="module" src="./pet-blob.js?v=20260405-05"></script>
+    <script type="module" src="./pet.js?v=20260405-09"></script>
   </body>
 </html>

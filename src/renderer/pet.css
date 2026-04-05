@@ -29,16 +29,121 @@ button {
   font: inherit;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .pet-shell {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   width: 100%;
   height: 100%;
-  padding: 4px 6px;
+  padding: 8px 6px 4px;
   -webkit-app-region: drag;
+}
+
+.pet-camera-box {
+  position: relative;
+  width: 136px;
+  margin-top: 2px;
+  margin-bottom: 2px;
+  padding: 5px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(18px);
+  box-shadow:
+    0 16px 36px rgba(21, 18, 28, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  -webkit-app-region: no-drag;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pet-camera-topbar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pet-camera-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.pet-camera-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.92);
+  cursor: pointer;
+  transition:
+    transform 160ms ease,
+    background 160ms ease;
+}
+
+.pet-camera-collapse:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.pet-camera-collapse svg {
+  width: 14px;
+  height: 14px;
+}
+
+.pet-camera-frame {
+  position: relative;
+  width: 100%;
+  height: 82px;
+  overflow: hidden;
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at top, rgba(255, 214, 157, 0.18), transparent 40%),
+    rgba(26, 27, 36, 0.88);
+}
+
+.pet-camera-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.pet-camera-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 12px;
+  text-align: center;
+  background: linear-gradient(180deg, rgba(14, 16, 24, 0.18), rgba(14, 16, 24, 0.36));
+}
+
+.pet-camera-copy {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.03em;
+  color: rgba(255, 255, 255, 0.92);
 }
 
 .pet-stage {
@@ -48,7 +153,7 @@ button {
   display: grid;
   place-items: center;
   min-height: 0;
-  padding: 0 0 2px;
+  padding: 2px 0 8px;
 }
 
 .pet-blob-shell {

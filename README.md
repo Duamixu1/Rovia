@@ -46,6 +46,21 @@ cp .env.example .env
 
 默认会尝试连接 `ROVIA_SIDECAR_URL`，未连上时不影响应用运行。
 
+当前同时兼容两种 WebSocket 来源：
+
+- 现有 Python sidecar：`ws://127.0.0.1:8765`
+- `backend` FastAPI：`ws://127.0.0.1:8000/ws/telemetry`
+
+如果同时配置了 `ADHD_API_URL=http://127.0.0.1:8000`，桌宠还会直接读取：
+
+- `GET /api/telemetry/latest`
+- `GET /api/todos`
+- `GET /api/focus/sessions`
+- `POST /api/todos`
+- `PATCH /api/todos/:id`
+- `POST /api/focus/start`
+- `POST /api/focus/finish`
+
 如果要启用模拟 sidecar：
 
 ```bash
@@ -54,6 +69,14 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python gateway.py --simulate
+```
+
+如果要改接 `backend`：
+
+```bash
+ADHD_API_URL=http://127.0.0.1:8000 \
+ROVIA_SIDECAR_URL=ws://127.0.0.1:8000/ws/telemetry \
+npm start
 ```
 
 ## 当前原型包含什么

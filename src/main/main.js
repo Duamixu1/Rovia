@@ -1,11 +1,25 @@
 const path = require("path");
-const { app, BrowserWindow, ipcMain, screen, session } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  screen,
+  session,
+  Menu,
+  Tray,
+  nativeImage
+} = require("electron");
 const dotenv = require("dotenv");
 
 const { JsonStorage } = require("./storage");
 const { SupabaseService } = require("./supabase-service");
 const { RoviaStateManager } = require("./state-manager");
 const { SidecarClient } = require("./sidecar-client");
+const { BackendEventAdapter } = require("./backend-adapter");
+const {
+  BackendHttpClient,
+  deriveBackendBaseUrl
+} = require("./backend-http-client");
 
 dotenv.config();
 app.commandLine.appendSwitch("disable-http-cache");
@@ -14,7 +28,79 @@ let petWindow = null;
 let panelWindow = null;
 let stateManager = null;
 let sidecarClient = null;
+let statusTray = null;
 let isQuitting = false;
+let pendingPanelTab = null;
+let currentLocale = "zh";
+const backendEventAdapter = new BackendEventAdapter();
+
+const VISIBLE_PANEL_TABS = [
+  { id: "focus", label: "专注" },
+  { id: "todo", label: "任务" },
+  { id: "friend", label: "好友" }
+];
+const HIDDEN_PANEL_TABS = [
+  { id: "squeeze", label: "捏捏" },
+  { id: "device", label: "设备" },
+  { id: "account", label: "账号" }
+];
+const PANEL_TABS = [...VISIBLE_PANEL_TABS, ...HIDDEN_PANEL_TABS];
+
+function createStatusBarIcon() {
+  const svg = `
+    <svg width="22" height="22" viewBox="0 0 22 22" xmlns="http://www.w3.org/2000/svg">
+      <path
+        fill="black"
+        d="M11 2.8c2.1 0 3.67.37 4.83 1.03 1.15.65 1.96 1.65 2.49 2.7.54 1.06.8 2.3.8 3.72 0 1.74-.34 3.18-1.04 4.35a6.61 6.61 0 0 1-2.85 2.62c-1.2.57-2.62.86-4.23.86-1.61 0-3.03-.29-4.23-.86a6.61 6.61 0 0 1-2.85-2.62c-.7-1.17-1.04-2.61-1.04-4.35 0-1.41.26-2.66.8-3.72.53-1.05 1.34-2.05 2.49-2.7 1.16-.66 2.73-1.03 4.83-1.03Z"
+      />
+    </svg>
+  `.trim();
+  const icon = nativeImage
+    .createFromDataURL(
+      `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`
+    )
+    .resize({ width: 16, height: 16 });
+
+  if (process.platform === "darwin") {
+    icon.setTemplateImage(true);
+  }
+
+  return icon;
+}
+
+function getRuntimeCopy(state) {
+  const map = {
+    Disconnected: "离线",
+    Idle: "待机",
+    Ready: "可开始",
+    Support: "需要支持",
+    Focusing: "专注中",
+    Away: "暂时离开",
+    Completed: "已完成"
+  };
+
+  return map[state?.runtimeStatus] || "Rovia";
+}
+
+function configureMediaPermissions() {
+  const mediaSession = session.defaultSession;
+
+  mediaSession.setPermissionCheckHandler((_webContents, permission) => {
+    return permission === "media" || permission === "camera";
+  });
+
+  mediaSession.setPermissionRequestHandler(
+    (_webContents, permission, callback, details) => {
+      if (permission === "media" || permission === "camera") {
+        const mediaTypes = details?.mediaTypes || [];
+        callback(mediaTypes.length === 0 || mediaTypes.includes("video"));
+        return;
+      }
+
+      callback(false);
+    }
+  );
+}
 
 function snapPetWindowToCorner() {
   if (!petWindow) {
@@ -37,10 +123,183 @@ function snapPetWindowToCorner() {
   }
 }
 
+function sendPanelTab(tab) {
+  if (!panelWindow || panelWindow.isDestroyed() || !tab) {
+    return;
+  }
+
+  const isKnownTab = PANEL_TABS.some((item) => item.id === tab);
+  if (!isKnownTab) {
+    return;
+  }
+
+  if (panelWindow.webContents.isLoadingMainFrame()) {
+    pendingPanelTab = tab;
+    return;
+  }
+
+  panelWindow.webContents.send("rovia:open-panel-tab", tab);
+}
+
+function broadcastLocale(locale) {
+  currentLocale = locale === "en" ? "en" : "zh";
+
+  if (petWindow && !petWindow.isDestroyed()) {
+    petWindow.webContents.send("rovia:locale", currentLocale);
+  }
+
+  if (panelWindow && !panelWindow.isDestroyed()) {
+    panelWindow.webContents.send("rovia:locale", currentLocale);
+  }
+}
+
+function updateStatusTray(state = null) {
+  if (!statusTray) {
+    return;
+  }
+
+  const snapshot = state || stateManager?.getPublicState?.();
+  if (!snapshot) {
+    return;
+  }
+
+  const taskTitle =
+    snapshot.focusSession?.taskTitle || snapshot.activeTodo?.title || "暂无当前任务";
+  const panelToggleLabel = snapshot.panelOpen ? "收起面板" : "打开面板";
+  const focusActionLabel = snapshot.focusSession ? "结束当前专注" : "开始 20 分钟专注";
+  const soundToggleLabel = snapshot.settings?.soundEnabled ? "关闭声音" : "打开声音";
+  const cameraToggleLabel = snapshot.settings?.cameraEnabled ? "关闭摄像头" : "打开摄像头";
+  const runtimeCopy = getRuntimeCopy(snapshot);
+
+  statusTray.setToolTip(`Rovia · ${runtimeCopy}`);
+  statusTray.setContextMenu(
+    Menu.buildFromTemplate([
+      {
+        label: `状态：${runtimeCopy}`,
+        enabled: false
+      },
+      {
+        label: `任务：${taskTitle}`,
+        enabled: false
+      },
+      { type: "separator" },
+      {
+        label: panelToggleLabel,
+        click: () => {
+          togglePanel();
+        }
+      },
+      {
+        label: "打开面板页",
+        submenu: VISIBLE_PANEL_TABS.map((item) => ({
+          label: item.label,
+          click: () => {
+            showPanel(item.id);
+          }
+        }))
+      },
+      {
+        label: "更多查看",
+        submenu: [
+          {
+            label: "语言",
+            submenu: [
+              {
+                label: "中文",
+                type: "radio",
+                checked: currentLocale === "zh",
+                click: () => {
+                  broadcastLocale("zh");
+                  updateStatusTray();
+                }
+              },
+              {
+                label: "English",
+                type: "radio",
+                checked: currentLocale === "en",
+                click: () => {
+                  broadcastLocale("en");
+                  updateStatusTray();
+                }
+              }
+            ]
+          },
+          ...HIDDEN_PANEL_TABS.map((item) => ({
+            label: item.label,
+            click: () => {
+              showPanel(item.id);
+            }
+          }))
+        ]
+      },
+      { type: "separator" },
+      {
+        label: focusActionLabel,
+        click: async () => {
+          if (stateManager.getPublicState().focusSession) {
+            await stateManager.endFocusEarly();
+            return;
+          }
+
+          await stateManager.startFocus({ triggerSource: "desktop" });
+        }
+      },
+      {
+        label: soundToggleLabel,
+        click: async () => {
+          await stateManager.toggleSound();
+        }
+      },
+      {
+        label: cameraToggleLabel,
+        click: async () => {
+          const nextEnabled = !stateManager.getPublicState().settings.cameraEnabled;
+          await stateManager.setCameraEnabled(nextEnabled);
+        }
+      },
+      {
+        label: "桌宠归位",
+        click: () => {
+          snapPetWindowToCorner();
+        }
+      },
+      { type: "separator" },
+      {
+        label: "退出 Rovia",
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        }
+      }
+    ])
+  );
+}
+
+function createStatusTray() {
+  if (statusTray) {
+    return;
+  }
+
+  const icon = createStatusBarIcon();
+  statusTray = new Tray(icon);
+
+  if (process.platform === "darwin") {
+    statusTray.setIgnoreDoubleClickEvents(true);
+    statusTray.setImage(icon);
+    statusTray.setPressedImage(icon);
+    statusTray.setTitle("R");
+  }
+
+  statusTray.on("click", () => {
+    togglePanel();
+  });
+  updateStatusTray();
+}
+
 function createPetWindow() {
   petWindow = new BrowserWindow({
-    width: 220,
-    height: 250,
+    width: 236,
+    height: 338,
     frame: false,
     transparent: true,
     resizable: false,
@@ -60,8 +319,11 @@ function createPetWindow() {
   });
   petWindow.loadFile(path.join(__dirname, "..", "renderer", "pet.html"), {
     query: {
-      v: "20260405-04"
+      v: "20260405-11"
     }
+  });
+  petWindow.webContents.on("did-finish-load", () => {
+    petWindow.webContents.send("rovia:locale", currentLocale);
   });
   petWindow.once("ready-to-show", () => {
     snapPetWindowToCorner();
@@ -101,8 +363,19 @@ function createPanelWindow() {
   });
   panelWindow.loadFile(path.join(__dirname, "..", "renderer", "panel.html"), {
     query: {
-      v: "20260405-11"
+      v: "20260405-20"
     }
+  });
+
+  panelWindow.webContents.on("did-finish-load", () => {
+    panelWindow.webContents.send("rovia:locale", currentLocale);
+    if (!pendingPanelTab) {
+      return;
+    }
+
+    const nextTab = pendingPanelTab;
+    pendingPanelTab = null;
+    sendPanelTab(nextTab);
   });
 
   panelWindow.on("blur", () => {
@@ -143,13 +416,16 @@ function positionPanelWindow() {
   panelWindow.setPosition(Math.round(x), Math.round(y), false);
 }
 
-function showPanel() {
+function showPanel(targetTab = null) {
   if (!panelWindow) {
     return;
   }
 
   positionPanelWindow();
   panelWindow.show();
+  if (targetTab) {
+    sendPanelTab(targetTab);
+  }
   panelWindow.focus();
   stateManager.setPanelOpen(true);
 }
@@ -163,8 +439,13 @@ function hidePanel() {
   stateManager.setPanelOpen(false);
 }
 
-function togglePanel() {
+function togglePanel(targetTab = null) {
   if (!panelWindow) {
+    return;
+  }
+
+  if (targetTab) {
+    showPanel(targetTab);
     return;
   }
 
@@ -184,6 +465,8 @@ function bindStateUpdates() {
     if (panelWindow && !panelWindow.isDestroyed()) {
       panelWindow.webContents.send("rovia:state", state);
     }
+
+    updateStatusTray(state);
   });
 }
 
@@ -196,6 +479,36 @@ function registerIpc() {
   ipcMain.handle("rovia:toggle-panel", async () => {
     togglePanel();
     return stateManager.getPublicState();
+  });
+
+  ipcMain.handle("rovia:open-panel-tab", async (_event, tab) => {
+    showPanel(tab);
+    return stateManager.getPublicState();
+  });
+
+  ipcMain.handle("rovia:backend", async (_event, action, payload = {}) => {
+    if (!stateManager?.backend?.isConfigured?.()) {
+      throw new Error("Backend API 还没有配置。");
+    }
+
+    switch (action) {
+      case "devices-status":
+        return stateManager.backend.fetchDevicesStatus();
+      case "devices-config":
+        return stateManager.backend.fetchDevicesConfig();
+      case "devices-scan":
+        return stateManager.backend.scanDevices(payload.timeout);
+      case "devices-configure":
+        return stateManager.backend.configureDevices(payload);
+      case "devices-disconnect":
+        return stateManager.backend.disconnectDevice(payload.deviceType);
+      case "devices-reconnect":
+        return stateManager.backend.reconnectDevice(payload.deviceType);
+      case "telemetry-latest":
+        return stateManager.backend.fetchLatestTelemetry();
+      default:
+        throw new Error(`Unsupported backend action: ${action}`);
+    }
   });
 
   ipcMain.handle("rovia:sign-in", async (_event, payload = {}) => {
@@ -245,10 +558,14 @@ function registerIpc() {
       case "toggle-sound":
         await stateManager.toggleSound();
         break;
+      case "set-camera-enabled":
+        await stateManager.setCameraEnabled(payload.cameraEnabled);
+        break;
       case "create-todo":
         await stateManager.createTodo({
           title: payload.title,
-          tag: payload.tag
+          tag: payload.tag,
+          scheduledAt: payload.scheduledAt
         });
         break;
       case "update-todo":
@@ -285,6 +602,7 @@ function registerIpc() {
 
 async function bootstrap() {
   await session.defaultSession.clearCache();
+  configureMediaPermissions();
   const fallbackUserId =
     process.env.ROVIA_USER_ID && process.env.ROVIA_USER_ID !== "demo-user"
       ? process.env.ROVIA_USER_ID
@@ -302,21 +620,47 @@ async function bootstrap() {
     authStorage
   });
   await supabase.init();
+  const backendBaseUrl = deriveBackendBaseUrl({
+    explicitBaseUrl: process.env.ROVIA_BACKEND_URL || process.env.ADHD_API_URL,
+    fallbackWsUrl: process.env.ROVIA_SIDECAR_URL
+  });
+  const backend = new BackendHttpClient({
+    baseUrl: backendBaseUrl
+  });
+  let sidecarUrl = process.env.ROVIA_SIDECAR_URL;
+
+  if (!sidecarUrl && backendBaseUrl) {
+    try {
+      const parsed = new URL(backendBaseUrl);
+      parsed.protocol = parsed.protocol === "https:" ? "wss:" : "ws:";
+      parsed.pathname = "/ws/telemetry";
+      parsed.search = "";
+      parsed.hash = "";
+      sidecarUrl = parsed.toString();
+    } catch (_error) {
+      sidecarUrl = null;
+    }
+  }
 
   stateManager = new RoviaStateManager({
     storage,
-    supabase
+    supabase,
+    backend
   });
 
   await stateManager.init();
   createPetWindow();
   createPanelWindow();
+  createStatusTray();
   bindStateUpdates();
   registerIpc();
   sidecarClient = new SidecarClient({
-    url: process.env.ROVIA_SIDECAR_URL || "ws://127.0.0.1:8765",
+    url: sidecarUrl || "ws://127.0.0.1:8765",
     onEvent: (event) => {
-      stateManager.ingestSidecarEvent(event);
+      const events = backendEventAdapter.adapt(event);
+      events.forEach((nextEvent) => {
+        stateManager.ingestSidecarEvent(nextEvent);
+      });
     },
     onConnectionChange: (isConnected) => {
       stateManager.setWearableConnection(isConnected);
@@ -341,6 +685,10 @@ app.on("before-quit", () => {
   }
   if (sidecarClient) {
     sidecarClient.destroy();
+  }
+  if (statusTray) {
+    statusTray.destroy();
+    statusTray = null;
   }
 });
 

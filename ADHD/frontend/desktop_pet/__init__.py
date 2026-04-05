@@ -1,1 +1,0 @@
-"""Desktop pet frontend package."""

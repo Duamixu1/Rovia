@@ -32,11 +32,21 @@ contextBridge.exposeInMainWorld("rovia", {
       presenceState
     }),
   toggleSound: () => ipcRenderer.invoke("rovia:action", "toggle-sound"),
-  createTodo: (title, tag = "general") =>
-    ipcRenderer.invoke("rovia:action", "create-todo", {
-      title,
-      tag
+  setCameraEnabled: (cameraEnabled) =>
+    ipcRenderer.invoke("rovia:action", "set-camera-enabled", {
+      cameraEnabled
     }),
+  createTodo: (payload, tag = "general") =>
+    ipcRenderer.invoke(
+      "rovia:action",
+      "create-todo",
+      typeof payload === "object" && payload !== null
+        ? payload
+        : {
+            title: payload,
+            tag
+          }
+    ),
   updateTodoTitle: (todoId, title) =>
     ipcRenderer.invoke("rovia:action", "update-todo", {
       todoId,
@@ -62,6 +72,34 @@ contextBridge.exposeInMainWorld("rovia", {
     }),
   recenterPet: () => ipcRenderer.invoke("rovia:action", "recenter-pet"),
   quitApp: () => ipcRenderer.invoke("rovia:action", "quit-app"),
+  openPanelTab: (tab) => ipcRenderer.invoke("rovia:open-panel-tab", tab),
+  getDevicesStatus: () => ipcRenderer.invoke("rovia:backend", "devices-status"),
+  getDevicesConfig: () => ipcRenderer.invoke("rovia:backend", "devices-config"),
+  scanDevices: (timeout = 5) =>
+    ipcRenderer.invoke("rovia:backend", "devices-scan", {
+      timeout
+    }),
+  configureDevices: (payload) =>
+    ipcRenderer.invoke("rovia:backend", "devices-configure", payload),
+  disconnectDevice: (deviceType = "all") =>
+    ipcRenderer.invoke("rovia:backend", "devices-disconnect", {
+      deviceType
+    }),
+  reconnectDevice: (deviceType = "all") =>
+    ipcRenderer.invoke("rovia:backend", "devices-reconnect", {
+      deviceType
+    }),
+  getBackendTelemetry: () => ipcRenderer.invoke("rovia:backend", "telemetry-latest"),
+  onLocaleChange: (callback) => {
+    const listener = (_event, locale) => callback(locale);
+    ipcRenderer.on("rovia:locale", listener);
+    return () => ipcRenderer.removeListener("rovia:locale", listener);
+  },
+  onOpenPanelTab: (callback) => {
+    const listener = (_event, tab) => callback(tab);
+    ipcRenderer.on("rovia:open-panel-tab", listener);
+    return () => ipcRenderer.removeListener("rovia:open-panel-tab", listener);
+  },
   onStateUpdate: (callback) => {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on("rovia:state", listener);

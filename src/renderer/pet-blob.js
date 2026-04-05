@@ -3,10 +3,10 @@ import { createNoise3D } from "../../node_modules/simplex-noise/dist/esm/simplex
 
 const STATUS_PALETTES = {
   Disconnected: ["#f1d8d8", "#d7dce8", "#d9cde2", "#ebdfd9"],
-  Idle: ["#fadadd", "#cde1f5", "#d8c8f0", "#e8f2cc"],
-  Ready: ["#d5e6ff", "#c8ddff", "#dce6ff", "#edf4ff"],
-  Support: ["#d7e5ff", "#d8d6fb", "#cee8f9", "#eef3ff"],
-  Focusing: ["#cbf3e4", "#c5ebff", "#daf7d8", "#e6f7ef"],
+  Idle: ["#dfe6ff", "#d5e0ff", "#d9d0ff", "#eef1ff"],
+  Ready: ["#d7e4ff", "#cad8ff", "#d9d3ff", "#edf1ff"],
+  Support: ["#d8e3ff", "#d5d6ff", "#d0e1ff", "#eef1ff"],
+  Focusing: ["#cfe6ff", "#c9dcff", "#d8d9ff", "#ebefff"],
   Away: ["#d8dfef", "#ccd3e6", "#d7d7e9", "#ecedf6"],
   Completed: ["#ffe4a7", "#ffd0a8", "#fff1ba", "#ffe6c9"]
 };
@@ -23,42 +23,42 @@ const STATUS_MOTION = {
     alpha: 0.78
   },
   Idle: {
-    floatStrength: 0.05,
-    floatDamping: 0.95,
-    bobbingSpeed: 0.0015,
-    bobbingRange: 0.8,
-    noiseSpeed: 0.0008,
-    noiseStrength: 0.2,
+    floatStrength: 0.042,
+    floatDamping: 0.956,
+    bobbingSpeed: 0.00135,
+    bobbingRange: 0.56,
+    noiseSpeed: 0.0007,
+    noiseStrength: 0.13,
     deformImpact: 1.8,
     alpha: 1
   },
   Ready: {
-    floatStrength: 0.056,
-    floatDamping: 0.946,
-    bobbingSpeed: 0.0018,
-    bobbingRange: 0.95,
-    noiseSpeed: 0.0009,
-    noiseStrength: 0.22,
+    floatStrength: 0.046,
+    floatDamping: 0.952,
+    bobbingSpeed: 0.00155,
+    bobbingRange: 0.64,
+    noiseSpeed: 0.00078,
+    noiseStrength: 0.145,
     deformImpact: 1.95,
     alpha: 1
   },
   Support: {
-    floatStrength: 0.042,
-    floatDamping: 0.954,
-    bobbingSpeed: 0.00125,
-    bobbingRange: 0.55,
-    noiseSpeed: 0.00072,
-    noiseStrength: 0.16,
+    floatStrength: 0.036,
+    floatDamping: 0.96,
+    bobbingSpeed: 0.00112,
+    bobbingRange: 0.4,
+    noiseSpeed: 0.00062,
+    noiseStrength: 0.12,
     deformImpact: 1.55,
     alpha: 0.96
   },
   Focusing: {
-    floatStrength: 0.034,
-    floatDamping: 0.968,
-    bobbingSpeed: 0.00105,
-    bobbingRange: 0.28,
-    noiseSpeed: 0.00065,
-    noiseStrength: 0.1,
+    floatStrength: 0.028,
+    floatDamping: 0.972,
+    bobbingSpeed: 0.00095,
+    bobbingRange: 0.2,
+    noiseSpeed: 0.00056,
+    noiseStrength: 0.072,
     deformImpact: 1.35,
     alpha: 0.98
   },
@@ -66,22 +66,28 @@ const STATUS_MOTION = {
     floatStrength: 0.02,
     floatDamping: 0.972,
     bobbingSpeed: 0.00095,
-    bobbingRange: 0.18,
+    bobbingRange: 0.14,
     noiseSpeed: 0.0005,
-    noiseStrength: 0.06,
+    noiseStrength: 0.045,
     deformImpact: 1.1,
     alpha: 0.88
   },
   Completed: {
-    floatStrength: 0.065,
-    floatDamping: 0.942,
-    bobbingSpeed: 0.0022,
-    bobbingRange: 1.05,
-    noiseSpeed: 0.0011,
-    noiseStrength: 0.24,
+    floatStrength: 0.054,
+    floatDamping: 0.948,
+    bobbingSpeed: 0.0019,
+    bobbingRange: 0.78,
+    noiseSpeed: 0.00092,
+    noiseStrength: 0.17,
     deformImpact: 2.05,
     alpha: 1
   }
+};
+
+const SQUEEZE_ACCENTS = {
+  steady: ["#d7e2ff", "#e6dcff", "#dbe7ff", "#efe9ff"],
+  active: ["#d6ddff", "#d7f0ff", "#e4dcff", "#dce6ff"],
+  intense: ["#cfd8ff", "#ddd1ff", "#dce5ff", "#e6dbff"]
 };
 
 class RoviaBlobController {
@@ -99,8 +105,11 @@ class RoviaBlobController {
     this.velocity = new THREE.Vector3(0, 0, 0);
     this.noise3D = createNoise3D();
     this.status = "Idle";
+    this.baseColors = this.createColorSet("Idle");
     this.targetColors = this.createColorSet("Idle");
     this.currentColors = this.createColorSet("Idle");
+    this.squeezeActivity = 0;
+    this.squeezeRegulation = "steady";
     this.handlePointerMove = this.handlePointerMove.bind(this);
     this.handlePointerUp = this.handlePointerUp.bind(this);
     this.handleResize = this.handleResize.bind(this);
@@ -187,9 +196,14 @@ class RoviaBlobController {
         void main() {
           vec3 normal = normalize(vNormal);
           vec3 viewDir = normalize(vViewPosition);
+          vec3 lightDir = normalize(vec3(-0.45, 0.72, 0.52));
 
           float fTerm = 1.0 - max(0.0, dot(normal, viewDir));
-          float fresnel = pow(fTerm, 2.5);
+          float fresnel = pow(fTerm, 2.1);
+          float rim = pow(fTerm, 3.6);
+          float diffuse = max(0.0, dot(normal, lightDir));
+          float specular = pow(max(0.0, dot(reflect(-lightDir, normal), viewDir)), 14.0);
+          float softSpecular = pow(max(0.0, dot(reflect(-lightDir, normal), viewDir)), 5.2);
 
           float iridescencePhase = fTerm * 3.5;
           float t = uTime * 0.4;
@@ -198,8 +212,20 @@ class RoviaBlobController {
           vec3 c2 = mix(uColor3, uColor4, cos(vUv.y * 4.0 - t - iridescencePhase) * 0.5 + 0.5);
           vec3 baseColor = mix(c1, c2, sin(t * 0.3 + fTerm) * 0.5 + 0.5);
 
-          vec3 pearlSheen = vec3(0.98, 0.96, 0.99);
-          vec3 skinColor = mix(baseColor, pearlSheen, fresnel * 0.7);
+          vec3 pearlSheen = vec3(0.98, 0.97, 1.0);
+          vec3 coolSheen = vec3(0.83, 0.88, 1.0);
+          vec3 warmLight = vec3(1.0, 0.985, 0.99);
+          vec3 skinColor = mix(baseColor, pearlSheen, fresnel * 0.58);
+          skinColor += coolSheen * rim * 0.12;
+          skinColor += warmLight * specular * 0.22;
+          skinColor += pearlSheen * softSpecular * 0.08;
+          skinColor += baseColor * diffuse * 0.045;
+
+          float topGlow = smoothstep(0.14, 0.88, vUv.y) * 0.12;
+          float sideGloss = smoothstep(0.0, 0.35, 1.0 - abs(vUv.x - 0.5) * 2.0) * 0.035;
+          skinColor += vec3(0.95, 0.96, 1.0) * topGlow;
+          skinColor += vec3(0.82, 0.87, 1.0) * sideGloss;
+          skinColor = clamp(skinColor, 0.0, 1.0);
 
           vec2 leftEyePos = vec2(0.18, 0.55);
           vec2 rightEyePos = vec2(0.28, 0.55);
@@ -262,6 +288,11 @@ class RoviaBlobController {
   }
 
   updateColors() {
+    const accentPalette = SQUEEZE_ACCENTS[this.squeezeRegulation] || SQUEEZE_ACCENTS.steady;
+    this.targetColors = this.baseColors.map((color, index) =>
+      color.clone().lerp(new THREE.Color(accentPalette[index]), this.squeezeActivity * 0.56)
+    );
+
     const uniforms = this.blob.material.uniforms;
     for (let index = 0; index < this.currentColors.length; index += 1) {
       this.currentColors[index].lerp(this.targetColors[index], 0.08);
@@ -272,9 +303,13 @@ class RoviaBlobController {
   updateMotion(time) {
     const motion = STATUS_MOTION[this.status] || STATUS_MOTION.Idle;
     const now = performance.now();
-    const bobbingY = Math.sin(now * motion.bobbingSpeed) * motion.bobbingRange;
+    const squeezeBoost = 1 + this.squeezeActivity * (this.squeezeRegulation === "intense" ? 0.48 : 0.26);
+    const bobbingY =
+      Math.sin(now * motion.bobbingSpeed * squeezeBoost) *
+      (motion.bobbingRange * (1 + this.squeezeActivity * 0.32));
     const bobbingX =
-      Math.cos(now * motion.bobbingSpeed * 0.8) * (motion.bobbingRange * 0.6);
+      Math.cos(now * motion.bobbingSpeed * 0.8 * squeezeBoost) *
+      (motion.bobbingRange * (0.6 + this.squeezeActivity * 0.18));
 
     this.pointer.lerp(this.targetMouse, this.isDragging ? 0.28 : 0.1);
 
@@ -284,7 +319,9 @@ class RoviaBlobController {
     } else {
       const homeTarget = new THREE.Vector3(bobbingX, bobbingY, 0);
       this.velocity.add(
-        homeTarget.sub(this.currentPos).multiplyScalar(motion.floatStrength)
+        homeTarget
+          .sub(this.currentPos)
+          .multiplyScalar(motion.floatStrength * (1 + this.squeezeActivity * 0.2))
       );
     }
 
@@ -294,7 +331,14 @@ class RoviaBlobController {
     this.blob.position.copy(this.currentPos);
     this.blob.rotation.z = this.velocity.x * 0.3;
     this.blob.rotation.x = -this.velocity.y * 0.3;
-    this.blob.rotation.y = Math.sin(time * 0.6) * 0.05;
+    this.blob.rotation.y =
+      Math.sin(time * (0.6 + this.squeezeActivity * 0.5)) *
+      (0.035 + this.squeezeActivity * 0.024);
+    const scalePulse =
+      1 +
+      Math.sin(time * (2.2 + this.squeezeActivity * 3.6)) *
+        (0.009 + this.squeezeActivity * 0.024);
+    this.blob.scale.setScalar(scalePulse);
   }
 
   updateSurface(time) {
@@ -311,7 +355,7 @@ class RoviaBlobController {
 
       const noise =
         this.noise3D(x * 0.45 + surfaceTime, y * 0.45 + surfaceTime, z * 0.45) *
-        motion.noiseStrength;
+        (motion.noiseStrength * (1 + this.squeezeActivity * 0.46));
 
       let deformation = 0;
       if (this.isDragging) {
@@ -349,9 +393,30 @@ class RoviaBlobController {
 
   setStatus(status) {
     this.status = status;
+    this.baseColors = this.createColorSet(status);
     this.targetColors = this.createColorSet(status);
     const motion = STATUS_MOTION[status] || STATUS_MOTION.Idle;
     this.blob.material.uniforms.uAlpha.value = motion.alpha;
+  }
+
+  setSqueezeActivity({ ratePerMinute = 0, pressurePercent = 0 } = {}) {
+    const nextActivity = Math.min(
+      1,
+      Math.max((Number(ratePerMinute) || 0) / 10, (Number(pressurePercent) || 0) / 100)
+    );
+
+    this.squeezeActivity = nextActivity;
+    if ((Number(ratePerMinute) || 0) >= 8 || (Number(pressurePercent) || 0) >= 78) {
+      this.squeezeRegulation = "intense";
+      return;
+    }
+
+    if ((Number(ratePerMinute) || 0) >= 3 || (Number(pressurePercent) || 0) >= 34) {
+      this.squeezeRegulation = "active";
+      return;
+    }
+
+    this.squeezeRegulation = "steady";
   }
 
   destroy() {

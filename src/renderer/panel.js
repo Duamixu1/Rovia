@@ -16,6 +16,32 @@ const physioMetrics = document.getElementById("physio-metrics");
 const presenceState = document.getElementById("presence-state");
 const sensorTime = document.getElementById("sensor-time");
 const deviceSyncMode = document.getElementById("device-sync-mode");
+const deviceScanRefresh = document.getElementById("device-scan-refresh");
+const deviceScanCopy = document.getElementById("device-scan-copy");
+const deviceScanFeedback = document.getElementById("device-scan-feedback");
+const wristbandConnectionState = document.getElementById("wristband-connection-state");
+const wristbandDeviceSelect = document.getElementById("wristband-device-select");
+const wristbandSelectedName = document.getElementById("wristband-selected-name");
+const wristbandRssi = document.getElementById("wristband-rssi");
+const wristbandPresence = document.getElementById("wristband-presence");
+const wristbandHrv = document.getElementById("wristband-hrv");
+const wristbandConnectionCopy = document.getElementById("wristband-connection-copy");
+const wristbandSaveButton = document.getElementById("wristband-save-button");
+const wristbandReconnectButton = document.getElementById("wristband-reconnect-button");
+const wristbandDisconnectButton = document.getElementById("wristband-disconnect-button");
+const squeezeConnectionState = document.getElementById("squeeze-connection-state");
+const squeezeDeviceSelect = document.getElementById("squeeze-device-select");
+const squeezeSelectedName = document.getElementById("squeeze-selected-name");
+const squeezeOnlineState = document.getElementById("squeeze-online-state");
+const squeezePressureRaw = document.getElementById("squeeze-pressure-raw");
+const squeezeConnectionCopy = document.getElementById("squeeze-connection-copy");
+const squeezeSaveButton = document.getElementById("squeeze-save-button");
+const squeezeReconnectButton = document.getElementById("squeeze-reconnect-button");
+const squeezeDisconnectButton = document.getElementById("squeeze-disconnect-button");
+const cameraStatus = document.getElementById("camera-status");
+const cameraCopy = document.getElementById("camera-copy");
+const cameraStart = document.getElementById("camera-start");
+const cameraStop = document.getElementById("camera-stop");
 const syncMode = document.getElementById("sync-mode");
 const focusSyncMode = document.getElementById("focus-sync-mode");
 const latestSessionTitle = document.getElementById("latest-session-title");
@@ -53,8 +79,29 @@ const todoSummaryNote = document.getElementById("todo-summary-note");
 const todoSyncModeCopy = document.getElementById("todo-sync-mode-copy");
 const todoForm = document.getElementById("todo-form");
 const todoInput = document.getElementById("todo-input");
+const todoDate = document.getElementById("todo-date");
+const todoTime = document.getElementById("todo-time");
 const todoTag = document.getElementById("todo-tag");
 const todoList = document.getElementById("todo-list");
+const squeezeHeroCard = document.getElementById("squeeze-hero-card");
+const squeezeVisualStage = document.getElementById("squeeze-visual-stage");
+const squeezeRegulationPill = document.getElementById("squeeze-regulation-pill");
+const squeezeLiveLevel = document.getElementById("squeeze-live-level");
+const squeezeLivePressure = document.getElementById("squeeze-live-pressure");
+const squeezeLivePressureMeta = document.getElementById("squeeze-live-pressure-meta");
+const squeezeLivePercent = document.getElementById("squeeze-live-percent");
+const squeezeLivePercentMeta = document.getElementById("squeeze-live-percent-meta");
+const squeezeLiveRate = document.getElementById("squeeze-live-rate");
+const squeezeGuidance = document.getElementById("squeeze-guidance");
+const squeezeCountMinute = document.getElementById("squeeze-count-minute");
+const squeezeCountMinuteMeta = document.getElementById("squeeze-count-minute-meta");
+const squeezeCountFive = document.getElementById("squeeze-count-five");
+const squeezeCountFiveMeta = document.getElementById("squeeze-count-five-meta");
+const squeezeLastSeen = document.getElementById("squeeze-last-seen");
+const squeezeLastSeenMeta = document.getElementById("squeeze-last-seen-meta");
+const squeezeTimelineChart = document.getElementById("squeeze-timeline-chart");
+const squeezePatternCopy = document.getElementById("squeeze-pattern-copy");
+const squeezeRangeFill = document.getElementById("squeeze-range-fill");
 const friendHeadline = document.getElementById("friend-headline");
 const friendSummary = document.getElementById("friend-summary");
 const friendCount = document.getElementById("friend-count");
@@ -63,12 +110,16 @@ const friendCosmosEmpty = document.getElementById("friend-cosmos-empty");
 const friendMapMeta = document.getElementById("friend-map-meta");
 const friendList = document.getElementById("friend-list");
 const friendActiveTags = document.getElementById("friend-active-tags");
+const friendRankingSelf = document.getElementById("friend-ranking-self");
+const friendRankingPodium = document.getElementById("friend-ranking-podium");
+const friendRankingList = document.getElementById("friend-ranking-list");
 const profileRuntime = document.getElementById("profile-runtime");
 const profileMainTag = document.getElementById("profile-main-tag");
 const profileBio = document.getElementById("profile-bio");
 const quitButton = document.getElementById("quit-button");
 const accountQuitButton = document.getElementById("account-quit-app");
 
+const AVAILABLE_TABS = new Set(["focus", "todo", "squeeze", "device", "friend", "account"]);
 let activeTab = "focus";
 let currentState = null;
 let authBusy = false;
@@ -77,8 +128,23 @@ let authFeedback = "";
 let friendFeedback = "";
 let friendMapController = null;
 let expandedTodoId = null;
+let cameraBusy = false;
+let cameraState = "idle";
+let deviceModuleBusy = false;
+let deviceStatusPollTimer = null;
+let deviceModuleState = {
+  scanResults: [],
+  selected: {
+    wristband: "",
+    squeeze: ""
+  },
+  status: null,
+  scanFeedback: "",
+  scanLoaded: false
+};
 const LOCALE_STORAGE_KEY = "rovia-panel-locale";
 const FRIEND_REQUEST_STORAGE_KEY = "rovia-friend-requests";
+const SQUEEZE_SENSOR_MAX = 4095;
 let currentLocale = window.localStorage.getItem(LOCALE_STORAGE_KEY) || "zh";
 let requestedFriendIds = loadFriendRequestIds();
 
@@ -89,6 +155,7 @@ const I18N = {
     "app.localeToggle": "切换中英文",
     "tabs.focus": "专注",
     "tabs.todo": "任务",
+    "tabs.squeeze": "捏捏",
     "tabs.device": "设备",
     "tabs.friend": "好友",
     "common.task": "任务",
@@ -116,6 +183,15 @@ const I18N = {
     "todo.newTodoPlaceholder": "新增一个任务",
     "todo.addAction": "新增",
     "todo.stream": "任务面板",
+    "squeeze.live": "捏捏实时状态",
+    "squeeze.currentLevel": "当前力度",
+    "squeeze.pressure": "压力值",
+    "squeeze.mappedPressure": "映射压力",
+    "squeeze.frequency": "频率数据",
+    "squeeze.lastMinute": "最近 1 分钟",
+    "squeeze.lastFiveMinutes": "最近 5 分钟",
+    "squeeze.lastDetected": "最近一次",
+    "squeeze.timeline": "10 分钟脉冲分布",
     "tags.study": "学习",
     "tags.work": "工作",
     "tags.home": "家务",
@@ -125,6 +201,7 @@ const I18N = {
     "friend.discovery": "好友发现",
     "friend.map": "Rovia 交友地图",
     "friend.suggested": "推荐好友",
+    "friend.ranking": "专注排行榜",
     "device.status": "设备状态",
     "device.physio": "生理",
     "device.presence": "距离",
@@ -167,6 +244,7 @@ const I18N = {
     "emotion.Celebrate": "庆祝",
     "sync.demo": "演示",
     "sync.local": "本地",
+    "sync.backend": "后端",
     "sync.supabase": "云端",
     "sync.auth-required": "登录",
     "trigger.desktop": "桌面",
@@ -202,6 +280,10 @@ const I18N = {
     "friend.added": "已添加",
     "friend.connected": "已连接",
     "friend.coFocus": "一起专注",
+    "friend.rankingSelf": "我的名次 #{rank}",
+    "friend.rankingMetricRounds": "{value} 轮",
+    "friend.rankingMetricMinutes": "{value} 分钟",
+    "friend.rankingMetricStreak": "连续 {value} 天",
     "friend.noMatches": "暂无匹配用户。先在 Todo 里给任务打上类型标签。",
     "friend.mapEmpty": "匹配成功后才会显示交友地图。",
     "friend.mapMeta": "当前匹配 {count} 人，地图显示 {count} 个 Rovia 节点。",
@@ -296,6 +378,7 @@ const I18N = {
     "app.localeToggle": "Switch language",
     "tabs.focus": "Focus",
     "tabs.todo": "Todo",
+    "tabs.squeeze": "Squeeze",
     "tabs.device": "Device",
     "tabs.friend": "Friend",
     "common.task": "Task",
@@ -323,6 +406,15 @@ const I18N = {
     "todo.newTodoPlaceholder": "Add a task",
     "todo.addAction": "Add",
     "todo.stream": "Task Board",
+    "squeeze.live": "Live Squeeze State",
+    "squeeze.currentLevel": "Current Level",
+    "squeeze.pressure": "Pressure",
+    "squeeze.mappedPressure": "Mapped Pressure",
+    "squeeze.frequency": "Frequency",
+    "squeeze.lastMinute": "Last 1 min",
+    "squeeze.lastFiveMinutes": "Last 5 min",
+    "squeeze.lastDetected": "Last detected",
+    "squeeze.timeline": "10 min pulse pattern",
     "tags.study": "Study",
     "tags.work": "Work",
     "tags.home": "Home",
@@ -332,6 +424,7 @@ const I18N = {
     "friend.discovery": "Friend Discovery",
     "friend.map": "Rovia Friend Map",
     "friend.suggested": "Suggested Friends",
+    "friend.ranking": "Focus Ranking",
     "device.status": "Device Status",
     "device.physio": "Physio",
     "device.presence": "Presence",
@@ -374,6 +467,7 @@ const I18N = {
     "emotion.Celebrate": "Celebrate",
     "sync.demo": "DEMO",
     "sync.local": "LOCAL",
+    "sync.backend": "BACKEND",
     "sync.supabase": "SUPABASE",
     "sync.auth-required": "LOGIN",
     "trigger.desktop": "Desktop",
@@ -409,6 +503,10 @@ const I18N = {
     "friend.added": "Added",
     "friend.connected": "Connected",
     "friend.coFocus": "Co-focus",
+    "friend.rankingSelf": "My rank #{rank}",
+    "friend.rankingMetricRounds": "{value} rounds",
+    "friend.rankingMetricMinutes": "{value} min",
+    "friend.rankingMetricStreak": "{value}-day streak",
     "friend.noMatches": "No matches yet. Add tags to your todos first.",
     "friend.mapEmpty": "The map appears after matching succeeds.",
     "friend.mapMeta": "{count} matches found, so the map shows {count} Rovia nodes.",
@@ -519,6 +617,38 @@ const FRIEND_UNIVERSE = [
   { id: "u8", name: "Tao", tags: ["work", "home"], mood: "steady" }
 ];
 
+const FRIEND_RANKING_MOCK = [
+  { id: "self", name: "You", rounds: 6, minutes: 124, streak: 4 },
+  { id: "u5", name: "Iris", rounds: 9, minutes: 182, streak: 7 },
+  { id: "u3", name: "Kai", rounds: 8, minutes: 166, streak: 5 },
+  { id: "u1", name: "Lin", rounds: 7, minutes: 151, streak: 6 },
+  { id: "u7", name: "Ari", rounds: 5, minutes: 112, streak: 3 },
+  { id: "u2", name: "Mia", rounds: 4, minutes: 95, streak: 2 }
+];
+
+const FRIEND_MOOD_THEMES = {
+  steady: {
+    start: "#d7e5ff",
+    end: "#d8d6fb"
+  },
+  energetic: {
+    start: "#ffe4a7",
+    end: "#ffd0a8"
+  },
+  calm: {
+    start: "#cbf3e4",
+    end: "#c5ebff"
+  },
+  warm: {
+    start: "#fadadd",
+    end: "#ffd7b8"
+  },
+  focused: {
+    start: "#d5e6ff",
+    end: "#dce6ff"
+  }
+};
+
 function t(key, values = {}) {
   const template = I18N[currentLocale]?.[key] ?? I18N.zh[key] ?? key;
   return Object.entries(values).reduce(
@@ -579,9 +709,6 @@ function applyStaticCopy() {
     node.setAttribute("title", t(node.dataset.i18nTitle));
   });
 
-  if (localeToggle) {
-    localeToggle.textContent = currentLocale === "zh" ? "EN" : "中";
-  }
 }
 
 function formatTime(totalSec) {
@@ -648,6 +775,74 @@ function formatRelativeTime(iso) {
   return t("misc.daysAgo", { value: Math.floor(delta / 86400) });
 }
 
+function formatTodoSchedule(date, slotIndex = 0) {
+  const base = new Date(date || Date.now());
+  const slotTemplates = [
+    { hour: 10, minute: 0 },
+    { hour: 14, minute: 0 },
+    { hour: 16, minute: 30 },
+    { hour: 19, minute: 30 }
+  ];
+  const slot = slotTemplates[slotIndex % slotTemplates.length];
+  const scheduled = new Date(base);
+  scheduled.setHours(slot.hour, slot.minute, 0, 0);
+  scheduled.setDate(base.getDate() + Math.floor(slotIndex / slotTemplates.length));
+
+  const month = scheduled.getMonth() + 1;
+  const day = scheduled.getDate();
+  const hour = String(scheduled.getHours()).padStart(2, "0");
+  const minute = String(scheduled.getMinutes()).padStart(2, "0");
+
+  if (currentLocale === "zh") {
+    return `${month}月${day}日 ${hour}:${minute}`;
+  }
+
+  return `${month}/${day} ${hour}:${minute}`;
+}
+
+function buildScheduledAt(dateValue, timeValue) {
+  if (!dateValue) {
+    return null;
+  }
+
+  const timeText = timeValue || "10:00";
+  const iso = new Date(`${dateValue}T${timeText}:00`);
+  if (Number.isNaN(iso.getTime())) {
+    return null;
+  }
+
+  return iso.toISOString();
+}
+
+function getDefaultTodoScheduleInput() {
+  const next = new Date();
+  next.setMinutes(0, 0, 0);
+  next.setHours(next.getHours() + 1);
+  return {
+    date: `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(
+      next.getDate()
+    ).padStart(2, "0")}`,
+    time: `${String(next.getHours()).padStart(2, "0")}:00`
+  };
+}
+
+function extractTodoDisplayTitle(title) {
+  const cleanTitle = String(title || "").trim();
+  return cleanTitle.replace(
+    /^(\d{1,2}月\d{1,2}日|\d{1,2}\/\d{1,2})\s*\d{1,2}:\d{2}\s*/,
+    ""
+  );
+}
+
+function getFriendTheme(friendId) {
+  if (friendId === "self") {
+    return { start: "#d9d0ff", end: "#c6ebff" };
+  }
+
+  const friend = FRIEND_UNIVERSE.find((entry) => entry.id === friendId);
+  return FRIEND_MOOD_THEMES[friend?.mood] || FRIEND_MOOD_THEMES.steady;
+}
+
 function getGreeting(date = new Date()) {
   const hour = date.getHours();
 
@@ -670,6 +865,114 @@ function humanizePhysio(physio) {
 
 function humanizePresence(presence) {
   return presence === "far" ? t("states.far") : t("states.near");
+}
+
+function humanizeSqueezeLevel(level) {
+  const labels =
+    currentLocale === "zh"
+      ? {
+          idle: "平静",
+          light: "轻捏",
+          firm: "稳定捏压",
+          squeeze: "高强度捏压"
+        }
+      : {
+          idle: "Calm",
+          light: "Light",
+          firm: "Firm",
+          squeeze: "Intense"
+        };
+
+  return labels[level] || labels.idle;
+}
+
+function clampNumber(value, minimum, maximum) {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+function getSqueezePressurePercent(metrics = {}) {
+  const explicitPercent = Number(metrics.pressurePercent);
+  if (Number.isFinite(explicitPercent)) {
+    return Math.round(clampNumber(explicitPercent, 0, 100));
+  }
+
+  const rawOrPercent = Number(metrics.pressureRaw ?? metrics.pressureValue);
+  if (!Number.isFinite(rawOrPercent)) {
+    return 0;
+  }
+
+  if (rawOrPercent > 100) {
+    return Math.round(clampNumber((rawOrPercent / SQUEEZE_SENSOR_MAX) * 100, 0, 100));
+  }
+
+  return Math.round(clampNumber(rawOrPercent, 0, 100));
+}
+
+function getSqueezePressureRaw(metrics = {}) {
+  const explicitRaw = Number(metrics.pressureRaw);
+  if (Number.isFinite(explicitRaw)) {
+    return Math.round(clampNumber(explicitRaw, 0, SQUEEZE_SENSOR_MAX));
+  }
+
+  const rawOrPercent = Number(metrics.pressureValue);
+  if (!Number.isFinite(rawOrPercent)) {
+    return 0;
+  }
+
+  if (rawOrPercent > 100) {
+    return Math.round(clampNumber(rawOrPercent, 0, SQUEEZE_SENSOR_MAX));
+  }
+
+  return Math.round((clampNumber(rawOrPercent, 0, 100) / 100) * SQUEEZE_SENSOR_MAX);
+}
+
+function resolveSqueezeRegulationKey(squeeze, pressurePercent) {
+  if (pressurePercent >= 78 || squeeze.ratePerMinute >= 8 || squeeze.pulseCount5m >= 18) {
+    return "intense";
+  }
+  if (pressurePercent >= 34 || squeeze.ratePerMinute >= 3 || squeeze.pulseCount5m >= 8) {
+    return "active";
+  }
+  return "steady";
+}
+
+function resolveSqueezeRegulationState(squeeze, pressurePercent) {
+  const key = resolveSqueezeRegulationKey(squeeze, pressurePercent);
+  if (key === "intense") {
+    return currentLocale === "zh" ? "高频调节" : "intense regulation";
+  }
+  if (key === "active") {
+    return currentLocale === "zh" ? "正在调节" : "active regulation";
+  }
+  return currentLocale === "zh" ? "平稳" : "steady";
+}
+
+function getSqueezeGuidance(state) {
+  const squeeze = state.squeeze || {};
+  const pressureLevel = state.metrics?.pressureLevel || "idle";
+  const pressurePercent = getSqueezePressurePercent(state.metrics);
+
+  if (!squeeze.lastPulseAt) {
+    return currentLocale === "zh"
+      ? "还没有检测到捏捏动作，连接设备后这里会显示你的调节节奏。"
+      : "No squeeze pulses yet. Connect the device to see your regulation rhythm here.";
+  }
+
+  if (pressureLevel === "squeeze" || pressurePercent >= 78 || squeeze.ratePerMinute >= 8) {
+    return currentLocale === "zh"
+      ? "捏捏频率偏高，可能正在用重复动作缓冲压力。Rovia 可以陪你切到更轻的任务。"
+      : "Squeeze frequency is high. Repetitive motion may be buffering pressure, and Rovia can help shift to a lighter task.";
+  }
+
+  if (squeeze.ratePerMinute >= 3) {
+    return currentLocale === "zh"
+      ? "你正在用捏捏维持节奏，这通常适合进入结构化的 20 分钟专注。"
+      : "You are using the squeeze to hold rhythm, which often pairs well with a structured 20-minute focus block.";
+  }
+
+  return currentLocale === "zh"
+    ? "当前捏捏节奏比较平稳，可以继续保持低压力的专注环境。"
+    : "Your squeeze rhythm looks steady right now, which supports a lower-pressure focus environment.";
 }
 
 function humanizeRuntime(status, emotion) {
@@ -756,7 +1059,28 @@ function setActiveTab(tab) {
   });
 }
 
-function createTodoCard(todo) {
+function openPanelTab(tab) {
+  const nextTab = AVAILABLE_TABS.has(tab) ? tab : "focus";
+  setActiveTab(nextTab);
+  startDeviceStatusPolling();
+
+  if (nextTab === "friend") {
+    window.requestAnimationFrame(() => {
+      if (currentState) {
+        renderFriendList(currentState);
+      }
+      friendMapController?.handleResize?.();
+    });
+  }
+
+  if (nextTab === "device") {
+    refreshDeviceStatus().then(() => {
+      renderDeviceConnector();
+    });
+  }
+}
+
+function createTodoCard(todo, slotIndex = 0) {
   const isExpanded = expandedTodoId === todo.id;
   const item = document.createElement("article");
   item.className = "todo-item";
@@ -772,13 +1096,13 @@ function createTodoCard(todo) {
 
   const title = document.createElement("div");
   title.className = "todo-title";
-  title.textContent = todo.title;
+  title.textContent = extractTodoDisplayTitle(todo.title);
 
   const time = document.createElement("div");
   time.className = "todo-time";
-  time.textContent = t("todo.updated", {
-    time: formatRelativeTime(todo.updatedAt)
-  });
+  time.textContent = `${formatTodoSchedule(todo.scheduledAt || todo.updatedAt, slotIndex)} · ${formatRelativeTime(
+    todo.updatedAt
+  )}`;
 
   const subline = document.createElement("div");
   subline.className = "todo-subline";
@@ -922,7 +1246,7 @@ function appendTodoGroup(container, title, todos, options = {}) {
     const list = document.createElement("div");
     list.className = "todo-group-list";
     todos.forEach((todo) => {
-      list.appendChild(createTodoCard(todo));
+      list.appendChild(createTodoCard(todo, index));
     });
 
     head.append(label, count);
@@ -947,8 +1271,8 @@ function appendTodoGroup(container, title, todos, options = {}) {
 
   const list = document.createElement("div");
   list.className = "todo-group-list";
-  todos.forEach((todo) => {
-    list.appendChild(createTodoCard(todo));
+  todos.forEach((todo, index) => {
+    list.appendChild(createTodoCard(todo, index));
   });
 
   summary.append(label, count);
@@ -1127,6 +1451,144 @@ function renderFriendCosmos(state, matches, activeTags) {
   });
 }
 
+function buildFriendRanking(state, matches) {
+  const todayStats = buildTodayFocusStats(state);
+  const selfEntry = {
+    id: "self",
+    name: currentLocale === "zh" ? "你" : "You",
+    rounds: Math.max(1, todayStats.totalSessions || 0),
+    minutes: Math.max(20, todayStats.totalMinutes || 0),
+    streak: Math.max(1, Math.min(7, activeTab === "friend" ? todayStats.completedSessions + 1 : 1))
+  };
+
+  const rankingMap = new Map([[selfEntry.id, selfEntry]]);
+  FRIEND_RANKING_MOCK.forEach((entry) => {
+    if (entry.id !== "self") {
+      rankingMap.set(entry.id, { ...entry });
+    }
+  });
+
+  matches.forEach((friend, index) => {
+    const existing = rankingMap.get(getFriendStateId(friend.id));
+    rankingMap.set(getFriendStateId(friend.id), {
+      id: getFriendStateId(friend.id),
+      name: friend.name,
+      rounds: existing?.rounds ?? Math.max(3, 6 - index),
+      minutes: existing?.minutes ?? Math.max(72, 148 - index * 11),
+      streak: existing?.streak ?? Math.max(1, 5 - index)
+    });
+  });
+
+  return Array.from(rankingMap.values()).sort((left, right) => {
+    if (right.rounds !== left.rounds) {
+      return right.rounds - left.rounds;
+    }
+    if (right.minutes !== left.minutes) {
+      return right.minutes - left.minutes;
+    }
+    return right.streak - left.streak;
+  });
+}
+
+function renderFriendRanking(state, matches) {
+  if (!friendRankingSelf || !friendRankingPodium || !friendRankingList) {
+    return;
+  }
+
+  const ranking = buildFriendRanking(state, matches);
+  const selfRank = Math.max(
+    1,
+    ranking.findIndex((entry) => entry.id === "self") + 1
+  );
+
+  friendRankingSelf.textContent = t("friend.rankingSelf", { rank: selfRank });
+  friendRankingPodium.innerHTML = "";
+  friendRankingList.innerHTML = "";
+
+  ranking.slice(0, 3).forEach((entry, index) => {
+    const theme = getFriendTheme(entry.id);
+    const card = document.createElement("article");
+    card.className = "friend-rank-card";
+    if (entry.id === "self") {
+      card.classList.add("is-self");
+    }
+    card.style.setProperty("--rank-start", theme.start);
+    card.style.setProperty("--rank-end", theme.end);
+
+    const rank = document.createElement("span");
+    rank.className = "friend-rank-order";
+    rank.textContent = `#${index + 1}`;
+
+    const avatar = document.createElement("div");
+    avatar.className = "friend-rank-avatar";
+    avatar.setAttribute("aria-hidden", "true");
+
+    const avatarCore = document.createElement("span");
+    avatarCore.className = "friend-rank-avatar-core";
+    avatar.appendChild(avatarCore);
+
+    const copy = document.createElement("div");
+    copy.className = "friend-rank-copy";
+
+    const name = document.createElement("h3");
+    name.className = "friend-rank-name";
+    name.textContent = entry.name;
+
+    const meta = document.createElement("p");
+    meta.className = "friend-rank-meta";
+    meta.textContent = [
+      t("friend.rankingMetricRounds", { value: entry.rounds }),
+      t("friend.rankingMetricMinutes", { value: entry.minutes })
+    ].join(" / ");
+
+    const streak = document.createElement("span");
+    streak.className = "friend-pill";
+    streak.textContent = t("friend.rankingMetricStreak", { value: entry.streak });
+
+    copy.append(name, meta);
+    card.append(rank, avatar, copy, streak);
+    friendRankingPodium.appendChild(card);
+  });
+
+  ranking.slice(3).forEach((entry, index) => {
+    const theme = getFriendTheme(entry.id);
+    const row = document.createElement("article");
+    row.className = "friend-rank-row";
+    if (entry.id === "self") {
+      row.classList.add("is-self");
+    }
+    row.style.setProperty("--rank-start", theme.start);
+    row.style.setProperty("--rank-end", theme.end);
+
+    const avatar = document.createElement("div");
+    avatar.className = "friend-rank-avatar is-small";
+    avatar.setAttribute("aria-hidden", "true");
+
+    const avatarCore = document.createElement("span");
+    avatarCore.className = "friend-rank-avatar-core";
+    avatar.appendChild(avatarCore);
+
+    const left = document.createElement("div");
+    left.className = "friend-rank-row-copy";
+
+    const title = document.createElement("div");
+    title.className = "friend-rank-row-title";
+    title.textContent = `#${index + 4} ${entry.name}`;
+
+    const desc = document.createElement("p");
+    desc.className = "friend-rank-meta";
+    desc.textContent = [
+      t("friend.rankingMetricRounds", { value: entry.rounds }),
+      t("friend.rankingMetricMinutes", { value: entry.minutes }),
+      t("friend.rankingMetricStreak", { value: entry.streak })
+    ].join(" / ");
+
+    left.append(title, desc);
+    row.append(avatar, left);
+    friendRankingList.appendChild(row);
+  });
+}
+
 function renderFriendList(state) {
   if (!friendList) {
     return;
@@ -1168,6 +1630,7 @@ function renderFriendList(state) {
       : t("friend.summaryNoMatches"));
 
   renderFriendCosmos(state, matches, activeTags);
+  renderFriendRanking(state, matches);
 
   friendList.innerHTML = "";
   if (!matches.length) {
@@ -1429,6 +1892,348 @@ function getHeartRate(metrics) {
   return Math.max(52, Math.min(128, derived));
 }
 
+function humanizeDeviceConnectionState(state) {
+  const labels = {
+    unselected: currentLocale === "zh" ? "未选择" : "Unselected",
+    discovered: currentLocale === "zh" ? "已发现" : "Discovered",
+    connecting: currentLocale === "zh" ? "连接中" : "Connecting",
+    connected: currentLocale === "zh" ? "已连接" : "Connected",
+    offline: currentLocale === "zh" ? "离线" : "Offline",
+    connection_failed: currentLocale === "zh" ? "连接失败" : "Failed"
+  };
+
+  return labels[state] || (currentLocale === "zh" ? "未选择" : "Unselected");
+}
+
+function buildDeviceFeedbackText() {
+  if (deviceModuleBusy) {
+    return currentLocale === "zh" ? "正在和后端同步设备状态..." : "Syncing device status with backend...";
+  }
+
+  if (deviceModuleState.scanFeedback) {
+    return deviceModuleState.scanFeedback;
+  }
+
+  if (!deviceModuleState.scanLoaded) {
+    return currentLocale === "zh"
+      ? "点击刷新设备列表后，会显示附近 BLE 设备。"
+      : "Refresh the device list to show nearby BLE devices.";
+  }
+
+  if (!deviceModuleState.scanResults.length) {
+    return currentLocale === "zh"
+      ? "暂时没有扫描到附近设备，请确认手环和捏捏正在广播。"
+      : "No BLE devices were found nearby. Make sure both devices are advertising.";
+  }
+
+  return currentLocale === "zh"
+    ? `已扫描到 ${deviceModuleState.scanResults.length} 个附近设备。`
+    : `${deviceModuleState.scanResults.length} nearby BLE devices found.`;
+}
+
+function fillDeviceSelect(selectNode, selectedValue, placeholder) {
+  if (!selectNode) {
+    return;
+  }
+
+  const knownNames = new Set();
+  const options = [];
+  for (const item of deviceModuleState.scanResults) {
+    const name = String(item?.name || "").trim();
+    if (!name || knownNames.has(name)) {
+      continue;
+    }
+    knownNames.add(name);
+    options.push(item);
+  }
+
+  selectNode.innerHTML = "";
+  const emptyOption = document.createElement("option");
+  emptyOption.value = "";
+  emptyOption.textContent = placeholder;
+  selectNode.appendChild(emptyOption);
+
+  for (const item of options) {
+    const option = document.createElement("option");
+    option.value = item.name;
+    option.textContent = item.rssi !== undefined && item.rssi !== null
+      ? `${item.name} (${item.rssi} dBm)`
+      : item.name;
+    selectNode.appendChild(option);
+  }
+
+  selectNode.value = selectedValue || "";
+}
+
+function renderDeviceSelectorOptions() {
+  fillDeviceSelect(
+    wristbandDeviceSelect,
+    deviceModuleState.selected.wristband,
+    currentLocale === "zh" ? "请选择手环设备" : "Select wristband"
+  );
+  fillDeviceSelect(
+    squeezeDeviceSelect,
+    deviceModuleState.selected.squeeze,
+    currentLocale === "zh" ? "请选择捏捏设备" : "Select squeeze"
+  );
+}
+
+function renderSingleDeviceConnection({
+  status,
+  selectedNode,
+  stateNode,
+  copyNode,
+  saveButton,
+  reconnectButton,
+  disconnectButton,
+  type
+}) {
+  if (!stateNode || !selectedNode || !copyNode) {
+    return;
+  }
+
+  const selectedName = status?.selected_name || "";
+  selectedNode.textContent = selectedName || (currentLocale === "zh" ? "未选择" : "None");
+  stateNode.textContent = humanizeDeviceConnectionState(status?.state);
+
+  const lastSeenCopy =
+    status?.last_seen_s !== null && status?.last_seen_s !== undefined
+      ? currentLocale === "zh"
+        ? `${status.last_seen_s}s 前有活动`
+        : `Seen ${status.last_seen_s}s ago`
+      : currentLocale === "zh"
+        ? "还没有收到实时数据"
+        : "No live data yet";
+
+  const errorCopy = status?.last_error
+    ? currentLocale === "zh"
+      ? `最近错误：${status.last_error}`
+      : `Latest error: ${status.last_error}`
+    : "";
+
+  copyNode.textContent = [lastSeenCopy, errorCopy].filter(Boolean).join(" · ");
+
+  if (saveButton) {
+    saveButton.disabled = deviceModuleBusy;
+    saveButton.textContent = currentLocale === "zh" ? "保存选择" : "Save";
+  }
+
+  if (reconnectButton) {
+    reconnectButton.disabled = deviceModuleBusy || !selectedName;
+    reconnectButton.textContent = currentLocale === "zh" ? "重新连接" : "Reconnect";
+  }
+
+  if (disconnectButton) {
+    disconnectButton.disabled = deviceModuleBusy || !selectedName;
+    disconnectButton.textContent = currentLocale === "zh" ? "断开连接" : "Disconnect";
+  }
+
+  if (type === "wristband") {
+    wristbandRssi.textContent =
+      status?.rssi !== null && status?.rssi !== undefined ? `${status.rssi} dBm` : "--";
+    wristbandPresence.textContent =
+      status?.is_at_desk === true
+        ? currentLocale === "zh" ? "在位" : "At desk"
+        : status?.is_at_desk === false
+          ? currentLocale === "zh" ? "离位" : "Away"
+          : "--";
+    wristbandHrv.textContent =
+      status?.hrv !== null && status?.hrv !== undefined ? `${Math.round(status.hrv)}` : "--";
+    return;
+  }
+
+  squeezeOnlineState.textContent =
+    status?.connected
+      ? currentLocale === "zh" ? "在线" : "Online"
+      : currentLocale === "zh" ? "离线" : "Offline";
+  squeezePressureRaw.textContent =
+    status?.pressure_raw !== null && status?.pressure_raw !== undefined
+      ? `${Math.round(status.pressure_raw)}`
+      : "--";
+}
+
+function renderDeviceConnector() {
+  if (!deviceScanCopy || !deviceScanFeedback) {
+    return;
+  }
+
+  renderDeviceSelectorOptions();
+  deviceScanCopy.textContent =
+    currentLocale === "zh"
+      ? "扫描附近 BLE 设备后，分别选择手环和捏捏。前端不处理 UUID，所有匹配与连接都交给后端。"
+      : "Scan nearby BLE devices, then choose the wristband and squeeze separately. UUID matching stays in the backend.";
+  deviceScanFeedback.textContent = buildDeviceFeedbackText();
+
+  renderSingleDeviceConnection({
+    status: deviceModuleState.status?.wristband,
+    selectedNode: wristbandSelectedName,
+    stateNode: wristbandConnectionState,
+    copyNode: wristbandConnectionCopy,
+    saveButton: wristbandSaveButton,
+    reconnectButton: wristbandReconnectButton,
+    disconnectButton: wristbandDisconnectButton,
+    type: "wristband"
+  });
+
+  renderSingleDeviceConnection({
+    status: deviceModuleState.status?.squeeze,
+    selectedNode: squeezeSelectedName,
+    stateNode: squeezeConnectionState,
+    copyNode: squeezeConnectionCopy,
+    saveButton: squeezeSaveButton,
+    reconnectButton: squeezeReconnectButton,
+    disconnectButton: squeezeDisconnectButton,
+    type: "squeeze"
+  });
+
+  if (deviceScanRefresh) {
+    deviceScanRefresh.disabled = deviceModuleBusy;
+    deviceScanRefresh.textContent = currentLocale === "zh" ? "刷新设备列表" : "Refresh devices";
+  }
+}
+
+async function refreshDeviceStatus() {
+  if (!window.rovia.getDevicesStatus) {
+    return;
+  }
+
+  try {
+    const [status, config] = await Promise.all([
+      window.rovia.getDevicesStatus(),
+      window.rovia.getDevicesConfig()
+    ]);
+    deviceModuleState.status = status;
+    deviceModuleState.selected = {
+      wristband: config?.wristband || status?.wristband?.selected_name || "",
+      squeeze: config?.squeeze || status?.squeeze?.selected_name || ""
+    };
+  } catch (error) {
+    deviceModuleState.scanFeedback =
+      error?.message || (currentLocale === "zh" ? "获取设备状态失败。" : "Failed to load device status.");
+  }
+}
+
+async function refreshDeviceScan({ timeout = 5 } = {}) {
+  if (!window.rovia.scanDevices) {
+    return;
+  }
+
+  deviceModuleBusy = true;
+  renderDeviceConnector();
+
+  try {
+    const result = await window.rovia.scanDevices(timeout);
+    deviceModuleState.scanResults = Array.isArray(result?.devices) ? result.devices : [];
+    deviceModuleState.scanLoaded = true;
+    deviceModuleState.scanFeedback = "";
+  } catch (error) {
+    deviceModuleState.scanLoaded = true;
+    deviceModuleState.scanFeedback =
+      error?.message || (currentLocale === "zh" ? "扫描设备失败。" : "Failed to scan devices.");
+  } finally {
+    deviceModuleBusy = false;
+    renderDeviceConnector();
+  }
+}
+
+async function saveDeviceSelection(deviceType) {
+  if (!window.rovia.configureDevices) {
+    return;
+  }
+
+  const nextSelection =
+    deviceType === "wristband"
+      ? wristbandDeviceSelect?.value || ""
+      : squeezeDeviceSelect?.value || "";
+
+  deviceModuleBusy = true;
+  deviceModuleState.scanFeedback =
+    currentLocale === "zh" ? "正在保存设备选择..." : "Saving device selection...";
+  renderDeviceConnector();
+
+  try {
+    const payload = {
+      wristband:
+        deviceType === "wristband"
+          ? nextSelection
+          : deviceModuleState.selected.wristband,
+      squeeze:
+        deviceType === "squeeze"
+          ? nextSelection
+          : deviceModuleState.selected.squeeze
+    };
+    const config = await window.rovia.configureDevices(payload);
+    deviceModuleState.selected = {
+      wristband: config?.wristband || "",
+      squeeze: config?.squeeze || ""
+    };
+    deviceModuleState.scanFeedback =
+      currentLocale === "zh" ? "设备选择已提交给后端。" : "Device selection saved to backend.";
+    await refreshDeviceStatus();
+  } catch (error) {
+    deviceModuleState.scanFeedback =
+      error?.message || (currentLocale === "zh" ? "保存设备选择失败。" : "Failed to save device selection.");
+  } finally {
+    deviceModuleBusy = false;
+    renderDeviceConnector();
+  }
+}
+
+async function disconnectDevice(deviceType) {
+  if (!window.rovia.disconnectDevice) {
+    return;
+  }
+
+  deviceModuleBusy = true;
+  renderDeviceConnector();
+  try {
+    await window.rovia.disconnectDevice(deviceType);
+    deviceModuleState.scanFeedback =
+      currentLocale === "zh" ? "已向后端发送断开指令。" : "Disconnect request sent to backend.";
+    await refreshDeviceStatus();
+  } catch (error) {
+    deviceModuleState.scanFeedback =
+      error?.message || (currentLocale === "zh" ? "断开连接失败。" : "Failed to disconnect device.");
+  } finally {
+    deviceModuleBusy = false;
+    renderDeviceConnector();
+  }
+}
+
+async function reconnectDevice(deviceType) {
+  if (!window.rovia.reconnectDevice) {
+    return;
+  }
+
+  deviceModuleBusy = true;
+  renderDeviceConnector();
+  try {
+    await window.rovia.reconnectDevice(deviceType);
+    deviceModuleState.scanFeedback =
+      currentLocale === "zh" ? "已向后端发送重连指令。" : "Reconnect request sent to backend.";
+    await refreshDeviceStatus();
+  } catch (error) {
+    deviceModuleState.scanFeedback =
+      error?.message || (currentLocale === "zh" ? "重新连接失败。" : "Failed to reconnect device.");
+  } finally {
+    deviceModuleBusy = false;
+    renderDeviceConnector();
+  }
+}
+
+function startDeviceStatusPolling() {
+  clearInterval(deviceStatusPollTimer);
+  if (activeTab !== "device") {
+    return;
+  }
+
+  deviceStatusPollTimer = setInterval(() => {
+    refreshDeviceStatus().then(() => {
+      renderDeviceConnector();
+    });
+  }, 5000);
+}
+
 function renderDeviceMetrics(metrics, heartRate) {
   if (!physioMetrics) {
     return;
@@ -1550,6 +2355,59 @@ function renderProfile(state) {
     : t("account.profileBioLocal");
 }
 
+function renderCameraState() {
+  if (!cameraStatus || !cameraStart || !cameraStop || !cameraCopy) {
+    return;
+  }
+
+  const desiredEnabled = Boolean(currentState?.settings?.cameraEnabled);
+  cameraState = desiredEnabled ? "live" : "idle";
+  cameraStatus.textContent =
+    currentLocale === "zh"
+      ? desiredEnabled
+        ? "已开启"
+        : "已关闭"
+      : desiredEnabled
+        ? "live"
+        : "off";
+  cameraStart.disabled = cameraBusy || desiredEnabled;
+  cameraStop.disabled = cameraBusy || !desiredEnabled;
+  cameraStart.textContent = currentLocale === "zh" ? "打开摄像头" : "Start camera";
+  cameraStop.textContent = currentLocale === "zh" ? "关闭摄像头" : "Stop camera";
+  cameraCopy.textContent =
+    currentLocale === "zh"
+      ? desiredEnabled
+        ? "摄像头画面会显示在 Rovia 上方的小窗口中，可在小窗右上角点击折叠。"
+        : "打开摄像头后，会在 Rovia 上方的小窗口显示实时画面。"
+      : desiredEnabled
+        ? "The camera feed is shown in the small window above Rovia and can be collapsed there."
+        : "Turn on the camera to show the feed in a small window above Rovia.";
+}
+
+function syncCameraPreference(state) {
+  currentState = state;
+  renderCameraState();
+}
+
+async function startCamera({ force = false } = {}) {
+  if (cameraBusy || (!force && currentState?.settings?.cameraEnabled)) {
+    return;
+  }
+  cameraBusy = true;
+
+  try {
+    await window.rovia.setCameraEnabled(true);
+  } finally {
+    cameraBusy = false;
+    renderCameraState();
+  }
+}
+
+function stopCamera() {
+  cameraState = "idle";
+  renderCameraState();
+}
+
 function renderRecentSessions(state) {
   recentSessionsList.innerHTML = "";
 
@@ -1600,6 +2458,112 @@ function renderRecentSessions(state) {
     item.append(titleRow, metaRow);
     recentSessionsList.appendChild(item);
   }
+}
+
+function renderSqueeze(state) {
+  const squeeze = state.squeeze || {};
+  const timeline = squeeze.timeline || [];
+  const currentPressure = getSqueezePressureRaw(state.metrics);
+  const pressurePercent = getSqueezePressurePercent(state.metrics);
+  const lastPulseAt = squeeze.lastPulseAt;
+  const regulation = resolveSqueezeRegulationState(squeeze, pressurePercent);
+  const regulationKey = resolveSqueezeRegulationKey(squeeze, pressurePercent);
+  const frequencyRatio = clampNumber((squeeze.ratePerMinute || 0) / 10, 0, 1);
+
+  if (squeezeHeroCard) {
+    squeezeHeroCard.dataset.regulation = regulationKey;
+  }
+  if (squeezeVisualStage) {
+    squeezeVisualStage.dataset.regulation = regulationKey;
+    squeezeVisualStage.style.setProperty("--pressure-ratio", String(pressurePercent / 100));
+    squeezeVisualStage.style.setProperty("--frequency-ratio", String(frequencyRatio));
+  }
+  if (squeezeRangeFill) {
+    squeezeRangeFill.style.width = `${Math.max(0, pressurePercent)}%`;
+  }
+
+  squeezeRegulationPill.textContent = regulation;
+  squeezeLiveLevel.textContent = humanizeSqueezeLevel(state.metrics?.pressureLevel || "idle");
+  squeezeLivePressure.textContent = String(currentPressure);
+  if (squeezeLivePressureMeta) {
+    squeezeLivePressureMeta.textContent = `${currentPressure} / ${SQUEEZE_SENSOR_MAX}`;
+  }
+  if (squeezeLivePercent) {
+    squeezeLivePercent.textContent = `${pressurePercent}%`;
+  }
+  if (squeezeLivePercentMeta) {
+    squeezeLivePercentMeta.textContent =
+      currentLocale === "zh" ? `映射后 ${pressurePercent}%` : `Mapped ${pressurePercent}%`;
+  }
+  if (squeezeLiveRate) {
+    squeezeLiveRate.textContent = String(squeeze.ratePerMinute || 0);
+  }
+  squeezeGuidance.textContent = getSqueezeGuidance(state);
+
+  squeezeCountMinute.textContent = String(squeeze.pulseCount1m || 0);
+  squeezeCountMinuteMeta.textContent =
+    currentLocale === "zh"
+      ? `${squeeze.ratePerMinute || 0} 次 / 分钟 · ${pressurePercent}%`
+      : `${squeeze.ratePerMinute || 0} / min`;
+
+  squeezeCountFive.textContent = String(squeeze.pulseCount5m || 0);
+  squeezeCountFiveMeta.textContent =
+    squeeze.averageIntervalSec !== null && squeeze.averageIntervalSec !== undefined
+      ? currentLocale === "zh"
+        ? `平均间隔 ${squeeze.averageIntervalSec}s`
+        : `Avg gap ${squeeze.averageIntervalSec}s`
+      : currentLocale === "zh"
+        ? "还在等待更多样本"
+        : "Waiting for more samples";
+
+  squeezeLastSeen.textContent = lastPulseAt ? formatRelativeTime(lastPulseAt) : "--";
+  squeezeLastSeenMeta.textContent = lastPulseAt
+    ? formatSensorTime(lastPulseAt)
+    : currentLocale === "zh"
+      ? "暂无脉冲"
+      : "No pulse yet";
+
+  squeezeTimelineChart.innerHTML = "";
+  const maxCount = Math.max(1, ...timeline.map((bucket) => bucket.count || 0));
+  timeline.forEach((bucket, index) => {
+    const column = document.createElement("div");
+    column.className = "squeeze-bar";
+
+    const fill = document.createElement("div");
+    fill.className = "squeeze-bar-fill";
+    fill.style.height = `${Math.max(8, ((bucket.count || 0) / maxCount) * 108)}px`;
+    fill.style.opacity = `${0.28 + ((bucket.count || 0) / maxCount) * 0.72}`;
+    fill.style.filter = `saturate(${1 + frequencyRatio * 0.55})`;
+    fill.title =
+      currentLocale === "zh"
+        ? `${bucket.count || 0} 次`
+        : `${bucket.count || 0} pulses`;
+
+    const label = document.createElement("div");
+    label.className = "squeeze-bar-label";
+    label.textContent =
+      index === timeline.length - 1
+        ? currentLocale === "zh"
+          ? "现在"
+          : "now"
+        : `-${timeline.length - 1 - index}m`;
+
+    column.append(fill, label);
+    squeezeTimelineChart.appendChild(column);
+  });
+
+  squeezePatternCopy.textContent =
+    regulationKey === "intense"
+      ? currentLocale === "zh"
+        ? "最近捏捏频率明显升高，比较符合 ADHD 产品里“先自我调节，再被桌宠温和接住”的使用场景。"
+        : "Squeeze activity is rising, which fits the ADHD use case where self-regulation happens first and the desktop pet gently responds."
+      : regulationKey === "active"
+        ? currentLocale === "zh"
+          ? "这段频率更像是在维持节奏，适合配合 Todo 和 20 分钟专注周期一起看。"
+          : "This pattern looks more like rhythm maintenance, which pairs well with Todo and a 20-minute focus cycle."
+        : currentLocale === "zh"
+          ? "当前捏捏频率偏低，说明环境相对平静，适合继续保持轻压力状态。"
+          : "Current squeeze frequency is low, suggesting a calmer environment that supports lower-pressure focus.";
 }
 
 function renderAuth(state) {
@@ -1790,37 +2754,30 @@ function render(state) {
   renderAuth(state);
   renderFocusWeekChart(state);
   renderRecentSessions(state);
+  renderSqueeze(state);
   renderTodos(state);
   renderFriendList(state);
   renderProfile(state);
+  syncCameraPreference(state);
+  renderCameraState();
+  renderDeviceConnector();
 }
 
 document.querySelectorAll(".tab-button").forEach((button) => {
   button.addEventListener("click", () => {
-    setActiveTab(button.dataset.tab);
-    if (button.dataset.tab === "friend") {
-      window.requestAnimationFrame(() => {
-        if (currentState) {
-          renderFriendList(currentState);
-        }
-        friendMapController?.handleResize?.();
-      });
-    }
+    openPanelTab(button.dataset.tab);
   });
 });
 
-localeToggle.addEventListener("click", () => {
-  currentLocale = currentLocale === "zh" ? "en" : "zh";
-  window.localStorage.setItem(LOCALE_STORAGE_KEY, currentLocale);
-  applyStaticCopy();
-  if (currentState) {
-    render(currentState);
-  }
-});
+if (localeToggle) {
+  localeToggle.addEventListener("click", () => {});
+}
 
-profileButton.addEventListener("click", () => {
-  setActiveTab("account");
-});
+if (profileButton) {
+  profileButton.addEventListener("click", () => {
+    openPanelTab("focus");
+  });
+}
 
 document.querySelectorAll("[data-physio]").forEach((button) => {
   button.addEventListener("click", () => {
@@ -1840,133 +2797,143 @@ document.querySelectorAll("[data-presence]").forEach((button) => {
   });
 });
 
-authForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
+if (authForm) {
+  authForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
 
-  const email = authEmail.value.trim();
-  const password = authPassword.value;
+    const email = authEmail.value.trim();
+    const password = authPassword.value;
 
-  if (!email || !password) {
-    authFeedback = t("auth.needCredentials");
-    if (currentState) {
-      render(currentState);
+    if (!email || !password) {
+      authFeedback = t("auth.needCredentials");
+      if (currentState) {
+        render(currentState);
+      }
+      return;
     }
-    return;
-  }
 
-  authBusy = true;
-  authBusyAction = "sign-in";
-  authFeedback = "";
-  if (currentState) {
-    render(currentState);
-  }
-
-  try {
-    await window.rovia.signIn(email, password);
-    authPassword.value = "";
+    authBusy = true;
+    authBusyAction = "sign-in";
     authFeedback = "";
-  } catch (error) {
-    authFeedback = error?.message || t("auth.signInFailed");
-  } finally {
-    authBusy = false;
-    authBusyAction = null;
     if (currentState) {
       render(currentState);
     }
-  }
-});
 
-authRegister.addEventListener("click", async () => {
-  const email = authEmail.value.trim();
-  const password = authPassword.value;
-
-  if (!email || !password) {
-    authFeedback = t("auth.needCredentials");
-    if (currentState) {
-      render(currentState);
+    try {
+      await window.rovia.signIn(email, password);
+      authPassword.value = "";
+      authFeedback = "";
+    } catch (error) {
+      authFeedback = error?.message || t("auth.signInFailed");
+    } finally {
+      authBusy = false;
+      authBusyAction = null;
+      if (currentState) {
+        render(currentState);
+      }
     }
-    return;
-  }
+  });
+}
 
-  authBusy = true;
-  authBusyAction = "sign-up";
-  authFeedback = "";
-  if (currentState) {
-    render(currentState);
-  }
+if (authRegister) {
+  authRegister.addEventListener("click", async () => {
+    const email = authEmail.value.trim();
+    const password = authPassword.value;
 
-  try {
-    const result = await window.rovia.signUp(email, password);
-    authPassword.value = "";
-
-    if (result?.alreadyRegistered) {
-      authFeedback = t("auth.alreadyRegistered");
-    } else if (result?.needsEmailConfirmation) {
-      authFeedback = t("auth.needsEmailConfirmation");
-    } else {
-      authFeedback = t("auth.signUpSuccess");
+    if (!email || !password) {
+      authFeedback = t("auth.needCredentials");
+      if (currentState) {
+        render(currentState);
+      }
+      return;
     }
-  } catch (error) {
-    authFeedback = error?.message || t("auth.signUpFailed");
-  } finally {
-    authBusy = false;
-    authBusyAction = null;
-    if (currentState) {
-      render(currentState);
-    }
-  }
-});
 
-authDemo.addEventListener("click", async () => {
-  authBusy = true;
-  authBusyAction = "demo";
-  authFeedback = "";
-  if (currentState) {
-    render(currentState);
-  }
-
-  try {
-    await window.rovia.enterDemoMode();
-    authPassword.value = "";
+    authBusy = true;
+    authBusyAction = "sign-up";
     authFeedback = "";
-  } catch (error) {
-    authFeedback = error?.message || t("auth.demoFailed");
-  } finally {
-    authBusy = false;
-    authBusyAction = null;
     if (currentState) {
       render(currentState);
     }
-  }
-});
 
-signOutButton.addEventListener("click", async () => {
-  authBusy = true;
-  authBusyAction = currentState?.auth?.mode === "demo" ? "exit-demo" : "sign-out";
-  authFeedback = "";
-  if (currentState) {
-    render(currentState);
-  }
+    try {
+      const result = await window.rovia.signUp(email, password);
+      authPassword.value = "";
 
-  try {
-    if (currentState?.auth?.mode === "demo") {
-      await window.rovia.exitDemoMode();
-      authFeedback = t("auth.exitDemoSuccess");
-    } else {
-      await window.rovia.signOut();
+      if (result?.alreadyRegistered) {
+        authFeedback = t("auth.alreadyRegistered");
+      } else if (result?.needsEmailConfirmation) {
+        authFeedback = t("auth.needsEmailConfirmation");
+      } else {
+        authFeedback = t("auth.signUpSuccess");
+      }
+    } catch (error) {
+      authFeedback = error?.message || t("auth.signUpFailed");
+    } finally {
+      authBusy = false;
+      authBusyAction = null;
+      if (currentState) {
+        render(currentState);
+      }
     }
-  } catch (error) {
-    authFeedback =
-      error?.message ||
-      (currentState?.auth?.mode === "demo" ? t("auth.exitDemoFailed") : t("auth.signOutFailed"));
-  } finally {
-    authBusy = false;
-    authBusyAction = null;
+  });
+}
+
+if (authDemo) {
+  authDemo.addEventListener("click", async () => {
+    authBusy = true;
+    authBusyAction = "demo";
+    authFeedback = "";
     if (currentState) {
       render(currentState);
     }
-  }
-});
+
+    try {
+      await window.rovia.enterDemoMode();
+      authPassword.value = "";
+      authFeedback = "";
+    } catch (error) {
+      authFeedback = error?.message || t("auth.demoFailed");
+    } finally {
+      authBusy = false;
+      authBusyAction = null;
+      if (currentState) {
+        render(currentState);
+      }
+    }
+  });
+}
+
+if (signOutButton) {
+  signOutButton.addEventListener("click", async () => {
+    authBusy = true;
+    authBusyAction = currentState?.auth?.mode === "demo" ? "exit-demo" : "sign-out";
+    authFeedback = "";
+    if (currentState) {
+      render(currentState);
+    }
+
+    try {
+      if (currentState?.auth?.mode === "demo") {
+        await window.rovia.exitDemoMode();
+        authFeedback = t("auth.exitDemoSuccess");
+      } else {
+        await window.rovia.signOut();
+      }
+    } catch (error) {
+      authFeedback =
+        error?.message ||
+        (currentState?.auth?.mode === "demo"
+          ? t("auth.exitDemoFailed")
+          : t("auth.signOutFailed"));
+    } finally {
+      authBusy = false;
+      authBusyAction = null;
+      if (currentState) {
+        render(currentState);
+      }
+    }
+  });
+}
 
 startDesktop.addEventListener("click", () => {
   window.rovia.startFocus("desktop");
@@ -1984,6 +2951,77 @@ soundToggle.addEventListener("click", () => {
   window.rovia.toggleSound();
 });
 
+if (cameraStart) {
+  cameraStart.addEventListener("click", async () => {
+    await startCamera({ force: true });
+  });
+}
+
+if (cameraStop) {
+  cameraStop.addEventListener("click", async () => {
+    await window.rovia.setCameraEnabled(false);
+    stopCamera();
+  });
+}
+
+if (deviceScanRefresh) {
+  deviceScanRefresh.addEventListener("click", async () => {
+    await refreshDeviceScan({ timeout: 5 });
+    await refreshDeviceStatus();
+    renderDeviceConnector();
+  });
+}
+
+if (wristbandDeviceSelect) {
+  wristbandDeviceSelect.addEventListener("change", () => {
+    deviceModuleState.selected.wristband = wristbandDeviceSelect.value;
+    renderDeviceConnector();
+  });
+}
+
+if (squeezeDeviceSelect) {
+  squeezeDeviceSelect.addEventListener("change", () => {
+    deviceModuleState.selected.squeeze = squeezeDeviceSelect.value;
+    renderDeviceConnector();
+  });
+}
+
+if (wristbandSaveButton) {
+  wristbandSaveButton.addEventListener("click", async () => {
+    await saveDeviceSelection("wristband");
+  });
+}
+
+if (squeezeSaveButton) {
+  squeezeSaveButton.addEventListener("click", async () => {
+    await saveDeviceSelection("squeeze");
+  });
+}
+
+if (wristbandDisconnectButton) {
+  wristbandDisconnectButton.addEventListener("click", async () => {
+    await disconnectDevice("wristband");
+  });
+}
+
+if (squeezeDisconnectButton) {
+  squeezeDisconnectButton.addEventListener("click", async () => {
+    await disconnectDevice("squeeze");
+  });
+}
+
+if (wristbandReconnectButton) {
+  wristbandReconnectButton.addEventListener("click", async () => {
+    await reconnectDevice("wristband");
+  });
+}
+
+if (squeezeReconnectButton) {
+  squeezeReconnectButton.addEventListener("click", async () => {
+    await reconnectDevice("squeeze");
+  });
+}
+
 todoForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const title = todoInput.value.trim();
@@ -1991,8 +3029,21 @@ todoForm.addEventListener("submit", (event) => {
     return;
   }
 
-  window.rovia.createTodo(title, todoTag?.value || "general");
+  const scheduledAt = buildScheduledAt(todoDate?.value, todoTime?.value);
+
+  window.rovia.createTodo({
+    title,
+    tag: todoTag?.value || "general",
+    scheduledAt
+  });
   todoInput.value = "";
+  const nextSchedule = getDefaultTodoScheduleInput();
+  if (todoDate) {
+    todoDate.value = nextSchedule.date;
+  }
+  if (todoTime) {
+    todoTime.value = nextSchedule.time;
+  }
   if (todoTag) {
     todoTag.value = "general";
   }
@@ -2002,16 +3053,50 @@ quitButton.addEventListener("click", () => {
   window.rovia.togglePanel();
 });
 
-accountQuitButton.addEventListener("click", () => {
-  requestQuitFromPanel();
-});
+if (accountQuitButton) {
+  accountQuitButton.addEventListener("click", () => {
+    requestQuitFromPanel();
+  });
+}
 
 window.rovia.getState().then((state) => {
+  const nextSchedule = getDefaultTodoScheduleInput();
+  if (todoDate && !todoDate.value) {
+    todoDate.value = nextSchedule.date;
+  }
+  if (todoTime && !todoTime.value) {
+    todoTime.value = nextSchedule.time;
+  }
   applyStaticCopy();
-  setActiveTab(activeTab);
+  openPanelTab(activeTab);
   render(state);
+  refreshDeviceStatus().then(() => {
+    renderDeviceConnector();
+  });
+});
+
+window.rovia.onLocaleChange((locale) => {
+  currentLocale = locale === "en" ? "en" : "zh";
+  try {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, currentLocale);
+  } catch (error) {
+    // ignore storage write failures in embedded webviews
+  }
+  applyStaticCopy();
+  if (currentState) {
+    render(currentState);
+  }
+});
+
+window.rovia.onOpenPanelTab((tab) => {
+  openPanelTab(tab);
 });
 
 window.rovia.onStateUpdate((state) => {
   render(state);
+});
+
+window.addEventListener("beforeunload", () => {
+  clearInterval(deviceStatusPollTimer);
+  stopCamera();
 });

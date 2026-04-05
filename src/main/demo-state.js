@@ -104,47 +104,52 @@ function buildDemoTodos() {
   return [
     {
       id: "demo-todo-1",
-      title: "整理今天的用户访谈洞察",
+      title: "路演稿撰写",
       tag: "work",
       status: "doing",
       isActive: true,
       priority: 2,
+      scheduledAt: new Date("2026-04-06T10:00:00+08:00").toISOString(),
       updatedAt: isoMinutesAgo(8)
     },
     {
       id: "demo-todo-2",
-      title: "同步手环阈值说明",
+      title: "用户访谈洞察整理",
       tag: "work",
       status: "pending",
       isActive: false,
       priority: 1,
+      scheduledAt: new Date("2026-04-06T13:30:00+08:00").toISOString(),
       updatedAt: isoMinutesAgo(26)
     },
     {
       id: "demo-todo-3",
-      title: "复盘高压力片段",
-      tag: "health",
+      title: "毕业论文开题报告修改",
+      tag: "study",
       status: "pending",
       isActive: false,
       priority: 1,
+      scheduledAt: new Date("2026-04-06T16:00:00+08:00").toISOString(),
       updatedAt: isoMinutesAgo(52)
     },
     {
       id: "demo-todo-4",
-      title: "整理论文答辩提纲",
+      title: "论文答辩提纲整理",
       tag: "study",
       status: "done",
       isActive: false,
       priority: 2,
+      scheduledAt: new Date("2026-04-05T20:00:00+08:00").toISOString(),
       updatedAt: isoMinutesAgo(45)
     },
     {
       id: "demo-todo-5",
-      title: "补访谈纪要和情绪标签",
-      tag: "social",
+      title: "市场调研结论补充",
+      tag: "work",
       status: "done",
       isActive: false,
       priority: 1,
+      scheduledAt: new Date("2026-04-05T15:30:00+08:00").toISOString(),
       updatedAt: isoMinutesAgo(163)
     }
   ];
@@ -167,6 +172,28 @@ function buildDemoTelemetry() {
   };
 }
 
+function buildDemoSqueezeState() {
+  return {
+    pulseCount1m: 4,
+    pulseCount5m: 13,
+    ratePerMinute: 4,
+    averageIntervalSec: 18.5,
+    lastPulseAt: isoMinutesAgo(1),
+    timeline: [
+      { index: 0, count: 0 },
+      { index: 1, count: 1 },
+      { index: 2, count: 1 },
+      { index: 3, count: 0 },
+      { index: 4, count: 2 },
+      { index: 5, count: 1 },
+      { index: 6, count: 2 },
+      { index: 7, count: 1 },
+      { index: 8, count: 1 },
+      { index: 9, count: 4 }
+    ]
+  };
+}
+
 function buildDemoAccountState({ configured = false } = {}) {
   return {
     configured,
@@ -186,6 +213,7 @@ function buildDemoExperience() {
 
   return {
     todos: buildDemoTodos(),
+    squeeze: buildDemoSqueezeState(),
     metrics: {
       physioState: latestTelemetry.physioState,
       heartRate: latestTelemetry.heartRate,

@@ -289,7 +289,7 @@ class RssiConfig:
 @dataclass
 class PressureConfig:
     raw_min: float = 0.0
-    raw_max: float = 1023.0
+    raw_max: float = 4095.0
     smoothing_alpha: float = 0.35
     trigger_percent: float = 78.0
     trigger_cooldown_sec: float = 20.0
@@ -313,6 +313,7 @@ class TelemetrySnapshot:
     focus_score: Optional[int]
     stress_score: int
     pressure_value: float
+    pressure_raw: Optional[int]
     pressure_level: str
     wearable_rssi: Optional[int]
     distance_meters: Optional[float]
@@ -332,6 +333,8 @@ class TelemetrySnapshot:
             "focusScore": self.focus_score,
             "stressScore": self.stress_score,
             "pressureValue": self.pressure_value,
+            "pressurePercent": self.pressure_value,
+            "pressureRaw": self.pressure_raw,
             "pressureLevel": self.pressure_level,
             "wearableRssi": self.wearable_rssi,
             "distanceMeters": self.distance_meters,
@@ -352,7 +355,9 @@ class TelemetrySnapshot:
             "stress_level": self.stress_score,
             "distance_meters": self.distance_meters,
             "wearable_rssi": self.wearable_rssi,
-            "squeeze_pressure": self.pressure_value,
+            "squeeze_pressure": self.pressure_raw
+            if self.pressure_raw is not None
+            else self.pressure_value,
             "squeeze_level": self.pressure_level,
             "source_device": self.source_device,
             "physio_state": self.physio_state,
@@ -544,6 +549,7 @@ class DualBleOrchestrator:
         self.hrv_processor = HRVProcessor()
         self.pressure_processor = PressureProcessor(pressure)
 
+        self.last_pressure_raw: Optional[float] = None
         self.last_pressure_percent = 0.0
         self.last_pressure_level = "idle"
         self.last_rssi: Optional[int] = None
@@ -558,6 +564,8 @@ class DualBleOrchestrator:
         self.last_telemetry_at = 0.0
         self.last_band_alert_at = 0.0
         self.last_squeeze_trigger_at = 0.0
+        self.last_squeeze_pulse_at = 0.0
+        self.squeeze_active = False
 
     async def run(self) -> None:
         tasks = [asyncio.create_task(self.telemetry_publish_loop())]
@@ -598,9 +606,11 @@ class DualBleOrchestrator:
                 self.pressure.raw_min,
                 self.pressure.raw_max,
             )
+            self.last_pressure_raw = raw_pressure
             self.last_pressure_percent, self.last_pressure_level = self.pressure_processor.ingest(
                 raw_pressure
             )
+            await self.maybe_emit_squeeze_pulse()
 
             if random.random() > 0.86:
                 await self.emit_enter_task("squeeze_sim")
@@ -803,10 +813,12 @@ class DualBleOrchestrator:
         if raw_pressure is None:
             return
 
+        self.last_pressure_raw = raw_pressure
         self.last_pressure_percent, self.last_pressure_level = self.pressure_processor.ingest(
             raw_pressure
         )
         self.last_telemetry_at = time.monotonic()
+        await self.maybe_emit_squeeze_pulse()
 
         if (
             self.last_pressure_percent >= self.pressure.trigger_percent
@@ -815,6 +827,28 @@ class DualBleOrchestrator:
         ):
             self.last_squeeze_trigger_at = time.monotonic()
             await self.emit_enter_task("squeeze_pressure")
+
+    async def maybe_emit_squeeze_pulse(self) -> None:
+        is_active = self.last_pressure_level != "idle" or self.last_pressure_percent >= 25
+        now_mono = time.monotonic()
+
+        if is_active and not self.squeeze_active and now_mono - self.last_squeeze_pulse_at >= 0.45:
+            self.last_squeeze_pulse_at = now_mono
+            event = {
+                "type": "squeeze_pulse",
+                "deviceId": self.squeeze.name or self.squeeze.address or "squeeze_01",
+                "sourceDevice": self.squeeze.name or self.squeeze.address or "squeeze_01",
+                "pressureValue": self.last_pressure_percent,
+                "pressurePercent": self.last_pressure_percent,
+                "pressureRaw": round(self.last_pressure_raw)
+                if self.last_pressure_raw is not None
+                else None,
+                "pressureLevel": self.last_pressure_level,
+                "timestamp": now_iso(),
+            }
+            await self.gateway.broadcast(event)
+
+        self.squeeze_active = is_active
 
     async def handle_squeeze_trigger(self, payload: bytes) -> None:
         if payload:
@@ -826,6 +860,10 @@ class DualBleOrchestrator:
             "deviceId": self.squeeze.name or self.squeeze.address or "squeeze_01",
             "source": source,
             "pressureValue": self.last_pressure_percent,
+            "pressurePercent": self.last_pressure_percent,
+            "pressureRaw": round(self.last_pressure_raw)
+            if self.last_pressure_raw is not None
+            else None,
             "pressureLevel": self.last_pressure_level,
             "timestamp": now_iso(),
         }
@@ -848,6 +886,11 @@ class DualBleOrchestrator:
         )
         focus_score = self.last_band_focus_score
         pressure_value = round(self.last_pressure_percent, 2)
+        pressure_raw = (
+            int(round(clamp(self.last_pressure_raw, 0, self.pressure.raw_max)))
+            if self.last_pressure_raw is not None
+            else None
+        )
         if self.last_band_stress_score is not None:
             stress_score = int(
                 round(
@@ -877,6 +920,7 @@ class DualBleOrchestrator:
             focus_score=focus_score,
             stress_score=stress_score,
             pressure_value=pressure_value,
+            pressure_raw=pressure_raw,
             pressure_level=self.last_pressure_level,
             wearable_rssi=self.last_rssi,
             distance_meters=self.last_distance_meters,
@@ -992,7 +1036,7 @@ async def main() -> None:
     )
     pressure = PressureConfig(
         raw_min=float(os.getenv("ROVIA_SQUEEZE_RAW_MIN", "0")),
-        raw_max=float(os.getenv("ROVIA_SQUEEZE_RAW_MAX", "1023")),
+        raw_max=float(os.getenv("ROVIA_SQUEEZE_RAW_MAX", "4095")),
         smoothing_alpha=float(os.getenv("ROVIA_SQUEEZE_SMOOTHING_ALPHA", "0.35")),
         trigger_percent=float(os.getenv("ROVIA_SQUEEZE_TRIGGER_PERCENT", "78")),
         trigger_cooldown_sec=float(

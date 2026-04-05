@@ -16,6 +16,7 @@ const TABLES = Object.freeze({
 const SYNC_MODES = Object.freeze({
   demo: "demo",
   local: "local",
+  backend: "backend",
   supabase: "supabase",
   authRequired: "auth-required"
 });
@@ -52,6 +53,51 @@ const FOCUS_LOCAL_STATUSES = Object.freeze({
 
 const DEFAULT_FOCUS_DURATION_SEC = 20 * 60;
 const DEFAULT_TODO_PRIORITY = 1;
+const SQUEEZE_SENSOR_MAX = 4095;
+
+function clampNumber(value, minimum, maximum) {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+function normalizePressurePercent(snapshot) {
+  if (snapshot?.pressurePercent !== undefined && snapshot?.pressurePercent !== null) {
+    return Math.round(clampNumber(Number(snapshot.pressurePercent), 0, 100) * 100) / 100;
+  }
+
+  if (snapshot?.pressureValue !== undefined && snapshot?.pressureValue !== null) {
+    const numericValue = Number(snapshot.pressureValue);
+    if (Number.isFinite(numericValue)) {
+      if (numericValue > 100) {
+        return Math.round(
+          clampNumber((numericValue / SQUEEZE_SENSOR_MAX) * 100, 0, 100) * 100
+        ) / 100;
+      }
+
+      return Math.round(clampNumber(numericValue, 0, 100) * 100) / 100;
+    }
+  }
+
+  return 0;
+}
+
+function normalizePressureRaw(snapshot) {
+  if (snapshot?.pressureRaw !== undefined && snapshot?.pressureRaw !== null) {
+    return Math.round(clampNumber(Number(snapshot.pressureRaw), 0, SQUEEZE_SENSOR_MAX));
+  }
+
+  if (snapshot?.pressureValue !== undefined && snapshot?.pressureValue !== null) {
+    const numericValue = Number(snapshot.pressureValue);
+    if (Number.isFinite(numericValue)) {
+      if (numericValue > 100) {
+        return Math.round(clampNumber(numericValue, 0, SQUEEZE_SENSOR_MAX));
+      }
+
+      return Math.round((clampNumber(numericValue, 0, 100) / 100) * SQUEEZE_SENSOR_MAX);
+    }
+  }
+
+  return 0;
+}
 
 function normalizeTodoStatus(status, isCompleted = false) {
   if (isCompleted || status === TODO_STATUSES.done) {
@@ -218,7 +264,7 @@ function buildTelemetryRow(snapshot, userId) {
     stress_level: snapshot.stressScore ?? null,
     distance_meters: snapshot.distanceMeters ?? null,
     wearable_rssi: snapshot.wearableRssi ?? null,
-    squeeze_pressure: snapshot.pressureValue ?? null,
+    squeeze_pressure: snapshot.pressureRaw ?? snapshot.pressureValue ?? null,
     squeeze_level: snapshot.pressureLevel || null,
     source_device: snapshot.sourceDevice || null,
     physio_state: snapshot.physioState || "unknown",
@@ -232,6 +278,12 @@ function mapTelemetryRow(row) {
     return null;
   }
 
+  const pressureSnapshot = {
+    pressureValue: row.squeeze_pressure ?? 0
+  };
+  const pressurePercent = normalizePressurePercent(pressureSnapshot);
+  const pressureRaw = normalizePressureRaw(pressureSnapshot);
+
   return {
     heartRate: row.heart_rate ?? null,
     hrv: row.hrv ?? 0,
@@ -240,7 +292,9 @@ function mapTelemetryRow(row) {
     stressScore: row.stress_level ?? 0,
     distanceMeters: row.distance_meters ?? null,
     wearableRssi: row.wearable_rssi ?? null,
-    pressureValue: row.squeeze_pressure ?? 0,
+    pressureValue: pressurePercent,
+    pressurePercent,
+    pressureRaw,
     pressureLevel: row.squeeze_level || "idle",
     sourceDevice: row.source_device || null,
     physioState: row.physio_state || "unknown",

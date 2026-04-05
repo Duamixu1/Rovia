@@ -32,6 +32,47 @@ const TODO_TAGS = Object.freeze({
   general: "general"
 });
 
+const SQUEEZE_TIMELINE_BUCKETS = 10;
+const SQUEEZE_TIMELINE_BUCKET_MS = 60 * 1000;
+const SQUEEZE_STATS_WINDOW_MS =
+  SQUEEZE_TIMELINE_BUCKETS * SQUEEZE_TIMELINE_BUCKET_MS;
+const SQUEEZE_SENSOR_MAX = 4095;
+
+function clampNumber(value, minimum, maximum) {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+function normalizePressurePercent(pressureValue, pressurePercent) {
+  if (Number.isFinite(pressurePercent)) {
+    return Math.round(clampNumber(pressurePercent, 0, 100) * 100) / 100;
+  }
+
+  if (!Number.isFinite(pressureValue)) {
+    return 0;
+  }
+
+  if (pressureValue > 100) {
+    return Math.round(
+      clampNumber((pressureValue / SQUEEZE_SENSOR_MAX) * 100, 0, 100) * 100
+    ) / 100;
+  }
+
+  return Math.round(clampNumber(pressureValue, 0, 100) * 100) / 100;
+}
+
+function normalizePressureRaw(pressureValue, pressureRaw, pressurePercent) {
+  if (Number.isFinite(pressureRaw)) {
+    return Math.round(clampNumber(pressureRaw, 0, SQUEEZE_SENSOR_MAX));
+  }
+
+  if (Number.isFinite(pressureValue) && pressureValue > 100) {
+    return Math.round(clampNumber(pressureValue, 0, SQUEEZE_SENSOR_MAX));
+  }
+
+  const percent = normalizePressurePercent(pressureValue, pressurePercent);
+  return Math.round((percent / 100) * SQUEEZE_SENSOR_MAX);
+}
+
 function normalizeTodoTag(tag) {
   const value = String(tag || "")
     .trim()
@@ -64,29 +105,32 @@ function inferTodoTagByTitle(title) {
 const DEFAULT_TODOS = [
   {
     id: randomUUID(),
-    title: "整理今天最重要的一件事",
+    title: "路演稿撰写",
     tag: TODO_TAGS.work,
     status: "pending",
     isActive: true,
     priority: 2,
+    scheduledAt: new Date("2026-04-06T10:00:00+08:00").toISOString(),
     updatedAt: new Date().toISOString()
   },
   {
     id: randomUUID(),
-    title: "回复关键消息",
-    tag: TODO_TAGS.social,
-    status: "pending",
-    isActive: false,
-    priority: 1,
-    updatedAt: new Date().toISOString()
-  },
-  {
-    id: randomUUID(),
-    title: "完成毕业论文开题报告",
+    title: "毕业论文开题报告修改",
     tag: TODO_TAGS.study,
     status: "pending",
     isActive: false,
+    priority: 1,
+    scheduledAt: new Date("2026-04-06T14:30:00+08:00").toISOString(),
+    updatedAt: new Date().toISOString()
+  },
+  {
+    id: randomUUID(),
+    title: "手环阈值路测复盘",
+    tag: TODO_TAGS.work,
+    status: "pending",
+    isActive: false,
     priority: 0,
+    scheduledAt: new Date("2026-04-06T19:00:00+08:00").toISOString(),
     updatedAt: new Date().toISOString()
   }
 ];
@@ -133,6 +177,69 @@ function buildDefaultRemoteData() {
   };
 }
 
+function buildDefaultSqueezeState() {
+  return {
+    pulseCount1m: 0,
+    pulseCount5m: 0,
+    ratePerMinute: 0,
+    averageIntervalSec: null,
+    lastPulseAt: null,
+    timeline: Array.from({ length: SQUEEZE_TIMELINE_BUCKETS }, (_, index) => ({
+      index,
+      count: 0
+    }))
+  };
+}
+
+function summarizeSqueezePulseTimes(pulseTimes, nowMs = Date.now()) {
+  const recentTimes = pulseTimes
+    .filter((timestamp) => Number.isFinite(timestamp))
+    .filter((timestamp) => nowMs - timestamp <= SQUEEZE_STATS_WINDOW_MS)
+    .sort((left, right) => left - right);
+
+  const pulseCount1m = recentTimes.filter(
+    (timestamp) => nowMs - timestamp <= 60 * 1000
+  ).length;
+  const pulseCount5m = recentTimes.filter(
+    (timestamp) => nowMs - timestamp <= 5 * 60 * 1000
+  ).length;
+
+  let averageIntervalSec = null;
+  if (recentTimes.length >= 2) {
+    const intervals = [];
+    for (let index = 1; index < recentTimes.length; index += 1) {
+      intervals.push((recentTimes[index] - recentTimes[index - 1]) / 1000);
+    }
+    averageIntervalSec =
+      Math.round(
+        (intervals.reduce((sum, value) => sum + value, 0) / intervals.length) *
+          10
+      ) / 10;
+  }
+
+  const timeline = Array.from({ length: SQUEEZE_TIMELINE_BUCKETS }, (_, index) => {
+    const bucketEnd = nowMs - (SQUEEZE_TIMELINE_BUCKETS - 1 - index) * SQUEEZE_TIMELINE_BUCKET_MS;
+    const bucketStart = bucketEnd - SQUEEZE_TIMELINE_BUCKET_MS;
+    return {
+      index,
+      count: recentTimes.filter(
+        (timestamp) => timestamp > bucketStart && timestamp <= bucketEnd
+      ).length
+    };
+  });
+
+  return {
+    pulseCount1m,
+    pulseCount5m,
+    ratePerMinute: pulseCount1m,
+    averageIntervalSec,
+    lastPulseAt: recentTimes.length
+      ? new Date(recentTimes[recentTimes.length - 1]).toISOString()
+      : null,
+    timeline
+  };
+}
+
 function estimateHeartRate({
   heartRate,
   hrv,
@@ -162,14 +269,17 @@ function buildDefaultState() {
     syncMode: SYNC_MODES.local,
     panelOpen: false,
     settings: {
-      soundEnabled: false
+      soundEnabled: false,
+      cameraEnabled: false
     },
     auth: buildDefaultAuthState(),
     connection: {
       wearable: true,
       proximity: true,
+      backend: false,
       supabase: false
     },
+    squeeze: buildDefaultSqueezeState(),
     metrics: {
       physioState: "ready",
       heartRate: 74,
@@ -180,6 +290,8 @@ function buildDefaultState() {
       distanceMeters: null,
       wearableRssi: null,
       pressureValue: 0,
+      pressurePercent: 0,
+      pressureRaw: 0,
       pressureLevel: "idle",
       sourceDevice: null,
       presenceState: "near",
@@ -226,11 +338,13 @@ function summarizeFocusSessions(sessions) {
 }
 
 class RoviaStateManager extends EventEmitter {
-  constructor({ storage, supabase }) {
+  constructor({ storage, supabase, backend }) {
     super();
     this.storage = storage;
     this.supabase = supabase;
+    this.backend = backend;
     this.state = buildDefaultState();
+    this.squeezePulseTimes = [];
     this.ticker = null;
     this.awayTimer = null;
     this.unsubscribeTodos = null;
@@ -257,6 +371,10 @@ class RoviaStateManager extends EventEmitter {
           ...buildDefaultState().connection,
           ...(persisted.connection || {})
         },
+        squeeze: {
+          ...buildDefaultSqueezeState(),
+          ...(persisted.squeeze || {})
+        },
         metrics: {
           ...buildDefaultState().metrics,
           ...(persisted.metrics || {})
@@ -281,13 +399,26 @@ class RoviaStateManager extends EventEmitter {
       tag: normalizeTodoTag(todo.tag || inferTodoTagByTitle(todo.title))
     }));
 
+    // Privacy-safe default: camera always starts disabled on app launch,
+    // even if the previous session left it enabled.
+    this.state.settings.cameraEnabled = false;
+
     this.refreshAuthState();
+
+    if (this.backend?.isConfigured?.()) {
+      this.clearDemoForRealAccount();
+    }
 
     if (this.shouldEnableDemoMode()) {
       this.applyDemoExperience();
     }
 
-    if (this.supabase.isConfigured()) {
+    let backendConnected = false;
+    if (this.backend?.isConfigured?.()) {
+      backendConnected = await this.connectBackend();
+    }
+
+    if (!backendConnected && this.supabase.isConfigured()) {
       await this.connectSupabase();
     }
 
@@ -351,6 +482,11 @@ class RoviaStateManager extends EventEmitter {
   }
 
   updateSyncMode() {
+    if (this.state.connection.backend) {
+      this.state.syncMode = SYNC_MODES.backend;
+      return;
+    }
+
     if (this.state.connection.supabase) {
       this.state.syncMode = SYNC_MODES.supabase;
       return;
@@ -395,6 +531,7 @@ class RoviaStateManager extends EventEmitter {
     try {
       const snapshot = await this.supabase.fetchDashboardSnapshot();
       this.applyRemoteSnapshot(snapshot);
+      this.state.connection.backend = false;
       this.state.connection.supabase = true;
       this.updateSyncMode();
 
@@ -421,6 +558,32 @@ class RoviaStateManager extends EventEmitter {
     }
   }
 
+  async connectBackend() {
+    await this.teardownSupabaseSubscriptions();
+
+    if (!this.backend?.isConfigured?.()) {
+      this.state.connection.backend = false;
+      this.updateSyncMode();
+      return false;
+    }
+
+    try {
+      const snapshot = await this.backend.fetchDashboardSnapshot();
+      this.clearDemoForRealAccount();
+      this.clearRemoteData();
+      this.applyRemoteSnapshot(snapshot);
+      this.state.connection.backend = true;
+      this.state.connection.supabase = false;
+      this.updateSyncMode();
+      return true;
+    } catch (error) {
+      console.warn("[backend] init failed, fallback to local mode", error);
+      this.state.connection.backend = false;
+      this.updateSyncMode();
+      return false;
+    }
+  }
+
   applyRemoteSnapshot(snapshot) {
     if (snapshot.todos?.length) {
       this.state.todos = this.reconcileTodos(snapshot.todos);
@@ -438,6 +601,16 @@ class RoviaStateManager extends EventEmitter {
   }
 
   applyRemoteTelemetry(latestTelemetry) {
+    const nextPressurePercent = normalizePressurePercent(
+      latestTelemetry.pressureValue,
+      latestTelemetry.pressurePercent
+    );
+    const nextPressureRaw = normalizePressureRaw(
+      latestTelemetry.pressureValue,
+      latestTelemetry.pressureRaw,
+      latestTelemetry.pressurePercent
+    );
+
     this.state.remoteData.latestTelemetry = latestTelemetry;
     this.state.remoteData.lastSyncedAt = new Date().toISOString();
     this.state.metrics = {
@@ -451,7 +624,9 @@ class RoviaStateManager extends EventEmitter {
       distanceMeters:
         latestTelemetry.distanceMeters ?? this.state.metrics.distanceMeters,
       wearableRssi: latestTelemetry.wearableRssi ?? this.state.metrics.wearableRssi,
-      pressureValue: latestTelemetry.pressureValue ?? this.state.metrics.pressureValue,
+      pressureValue: nextPressurePercent,
+      pressurePercent: nextPressurePercent,
+      pressureRaw: nextPressureRaw,
       pressureLevel: latestTelemetry.pressureLevel || this.state.metrics.pressureLevel,
       sourceDevice: latestTelemetry.sourceDevice || this.state.metrics.sourceDevice,
       presenceState: latestTelemetry.presenceState || this.state.metrics.presenceState,
@@ -509,7 +684,113 @@ class RoviaStateManager extends EventEmitter {
     }
   }
 
-  applyRemoteFocusSessions(remoteFocusSessions) {
+  applyRemoteFocusSessions(remoteFocusSessions, options = {}) {
+    this.refreshRemoteFocusData(remoteFocusSessions, options);
+  }
+
+  isSessionNewer(nextSession, currentSession) {
+    return getSessionSortTime(nextSession) > getSessionSortTime(currentSession);
+  }
+
+  reconcileTodos(remoteTodos) {
+    if (!remoteTodos.length) {
+      return this.state.todos;
+    }
+
+    const activeId =
+      remoteTodos.find((todo) => todo.isActive)?.id ||
+      remoteTodos.find((todo) => todo.status !== "done")?.id ||
+      remoteTodos[0]?.id;
+
+    const localTagById = new Map(
+      this.state.todos.map((todo) => [todo.id, normalizeTodoTag(todo.tag)])
+    );
+
+    return remoteTodos.map((todo) => ({
+      ...todo,
+      backendSynced: Boolean(todo.backendSynced),
+      tag: normalizeTodoTag(
+        todo.tag || localTagById.get(todo.id) || inferTodoTagByTitle(todo.title)
+      ),
+      isActive: todo.id === activeId
+    }));
+  }
+
+  mergeBackendTodo(remoteTodo, localTodo = {}) {
+    return {
+      ...localTodo,
+      ...remoteTodo,
+      tag: normalizeTodoTag(
+        remoteTodo.tag || localTodo.tag || inferTodoTagByTitle(remoteTodo.title)
+      ),
+      isActive:
+        remoteTodo.isActive !== undefined
+          ? Boolean(remoteTodo.isActive)
+          : Boolean(localTodo.isActive),
+      priority: remoteTodo.priority ?? localTodo.priority ?? 1,
+      backendSynced: true,
+      updatedAt:
+        remoteTodo.updatedAt || localTodo.updatedAt || new Date().toISOString()
+    };
+  }
+
+  replaceTodoAfterBackendSync(localTodoId, remoteTodo) {
+    if (!remoteTodo?.id) {
+      return;
+    }
+
+    const localTodo = this.state.todos.find((item) => item.id === localTodoId) || {};
+    const merged = this.mergeBackendTodo(remoteTodo, localTodo);
+    const nextTodos = [];
+    let replaced = false;
+
+    for (const todo of this.state.todos) {
+      if (todo.id === localTodoId) {
+        nextTodos.push(merged);
+        replaced = true;
+        continue;
+      }
+
+      if (todo.id === remoteTodo.id && localTodoId !== remoteTodo.id) {
+        continue;
+      }
+
+      nextTodos.push(todo);
+    }
+
+    if (!replaced) {
+      nextTodos.unshift(merged);
+    }
+
+    this.state.todos = nextTodos;
+
+    if (this.state.focusSession?.todoId === localTodoId) {
+      this.state.focusSession.todoId = remoteTodo.id;
+    }
+
+    if (this.state.lastCompletedSession?.todoId === localTodoId) {
+      this.state.lastCompletedSession.todoId = remoteTodo.id;
+    }
+  }
+
+  mergeBackendFocusSession(remoteSession = {}, localSession = {}) {
+    return {
+      ...localSession,
+      ...remoteSession,
+      todoId: localSession.todoId || remoteSession.todoId || null,
+      taskTitle: localSession.taskTitle || remoteSession.taskTitle || "本次专注",
+      triggerSource: localSession.triggerSource || remoteSession.triggerSource,
+      startPhysioState:
+        localSession.startPhysioState || remoteSession.startPhysioState || "unknown",
+      awayCount: localSession.awayCount ?? remoteSession.awayCount ?? 0,
+      remindersSent: [...(localSession.remindersSent || [])],
+      backendSynced: true,
+      updatedAt:
+        remoteSession.updatedAt || localSession.updatedAt || new Date().toISOString()
+    };
+  }
+
+  refreshRemoteFocusData(remoteFocusSessions, { reconcileActiveSession = true } = {}) {
     const sortedSessions = [...remoteFocusSessions].sort(
       (left, right) => getSessionSortTime(right) - getSessionSortTime(left)
     );
@@ -522,6 +803,10 @@ class RoviaStateManager extends EventEmitter {
       .map((session) => ({ ...session }));
     this.state.remoteData.focusSummary = summarizeFocusSessions(sortedSessions);
     this.state.remoteData.lastSyncedAt = new Date().toISOString();
+
+    if (!reconcileActiveSession) {
+      return;
+    }
 
     const activeRemoteSession = sortedSessions.find((session) =>
       isActiveFocusStatus(session.status)
@@ -561,31 +846,17 @@ class RoviaStateManager extends EventEmitter {
     }
   }
 
-  isSessionNewer(nextSession, currentSession) {
-    return getSessionSortTime(nextSession) > getSessionSortTime(currentSession);
-  }
-
-  reconcileTodos(remoteTodos) {
-    if (!remoteTodos.length) {
-      return this.state.todos;
+  async refreshBackendFocusData({ reconcileActiveSession = false } = {}) {
+    if (!this.state.connection.backend || !this.backend?.isConfigured?.()) {
+      return;
     }
 
-    const activeId =
-      remoteTodos.find((todo) => todo.isActive)?.id ||
-      remoteTodos.find((todo) => todo.status !== "done")?.id ||
-      remoteTodos[0]?.id;
-
-    const localTagById = new Map(
-      this.state.todos.map((todo) => [todo.id, normalizeTodoTag(todo.tag)])
-    );
-
-    return remoteTodos.map((todo) => ({
-      ...todo,
-      tag: normalizeTodoTag(
-        todo.tag || localTagById.get(todo.id) || inferTodoTagByTitle(todo.title)
-      ),
-      isActive: todo.id === activeId
-    }));
+    try {
+      const remoteFocusSessions = await this.backend.fetchFocusSessions(20);
+      this.refreshRemoteFocusData(remoteFocusSessions, { reconcileActiveSession });
+    } catch (error) {
+      this.markBackendUnavailable("[backend] focus refresh failed", error);
+    }
   }
 
   getRemainingSec() {
@@ -608,6 +879,10 @@ class RoviaStateManager extends EventEmitter {
       settings: { ...this.state.settings },
       auth: { ...this.state.auth },
       connection: { ...this.state.connection },
+      squeeze: {
+        ...this.state.squeeze,
+        timeline: this.state.squeeze.timeline.map((bucket) => ({ ...bucket }))
+      },
       metrics: { ...this.state.metrics },
       activeTodo,
       todos: this.state.todos.map((todo) => ({ ...todo })),
@@ -644,6 +919,10 @@ class RoviaStateManager extends EventEmitter {
   }
 
   shouldEnableDemoMode() {
+    if (this.backend?.isConfigured?.()) {
+      return false;
+    }
+
     const supabaseAuth = this.supabase.getAuthState();
     if (supabaseAuth.isLoggedIn || supabaseAuth.mode === AUTH_MODES.staticUser) {
       return false;
@@ -665,7 +944,14 @@ class RoviaStateManager extends EventEmitter {
     const demo = buildDemoExperience();
 
     this.state.demoMode = true;
+    this.squeezePulseTimes = [];
+    this.state.settings.cameraEnabled = false;
+    this.state.connection.backend = false;
     this.state.connection.supabase = false;
+    this.state.squeeze = {
+      ...demo.squeeze,
+      timeline: demo.squeeze.timeline.map((bucket) => ({ ...bucket }))
+    };
     this.state.metrics = {
       ...this.state.metrics,
       ...demo.metrics
@@ -699,7 +985,14 @@ class RoviaStateManager extends EventEmitter {
     const defaults = buildDefaultState();
 
     this.state.demoMode = false;
+    this.squeezePulseTimes = [];
+    this.state.settings.cameraEnabled = false;
+    this.state.connection.backend = false;
     this.state.connection.supabase = false;
+    this.state.squeeze = {
+      ...defaults.squeeze,
+      timeline: defaults.squeeze.timeline.map((bucket) => ({ ...bucket }))
+    };
     this.state.metrics = {
       ...defaults.metrics,
       lastSensorAt: new Date().toISOString()
@@ -726,6 +1019,8 @@ class RoviaStateManager extends EventEmitter {
 
     const defaults = buildDefaultState();
     this.state.demoMode = false;
+    this.state.settings.cameraEnabled = false;
+    this.state.connection.backend = false;
     this.state.metrics = {
       ...defaults.metrics,
       lastSensorAt: new Date().toISOString()
@@ -752,6 +1047,11 @@ class RoviaStateManager extends EventEmitter {
   async exitDemoMode() {
     await this.teardownSupabaseSubscriptions();
     this.resetDemoExperience();
+    if (this.backend?.isConfigured?.()) {
+      await this.connectBackend();
+    } else if (this.supabase.isConfigured()) {
+      await this.connectSupabase();
+    }
     this.schedulePersist();
     this.emitState();
   }
@@ -760,7 +1060,9 @@ class RoviaStateManager extends EventEmitter {
     await this.supabase.signInWithPassword({ email, password });
     this.clearDemoForRealAccount();
     this.refreshAuthState();
-    await this.connectSupabase();
+    if (!this.backend?.isConfigured?.()) {
+      await this.connectSupabase();
+    }
     this.recomputeRuntimeStatus();
     this.schedulePersist();
     this.emitState();
@@ -770,7 +1072,9 @@ class RoviaStateManager extends EventEmitter {
     const result = await this.supabase.signUpWithPassword({ email, password });
     this.clearDemoForRealAccount();
     this.refreshAuthState();
-    await this.connectSupabase();
+    if (!this.backend?.isConfigured?.()) {
+      await this.connectSupabase();
+    }
     this.recomputeRuntimeStatus();
     this.schedulePersist();
     this.emitState();
@@ -783,6 +1087,9 @@ class RoviaStateManager extends EventEmitter {
     this.state.connection.supabase = false;
     this.clearRemoteData();
     this.refreshAuthState();
+    if (this.backend?.isConfigured?.()) {
+      await this.connectBackend();
+    }
     this.recomputeRuntimeStatus();
     this.schedulePersist();
     this.emitState();
@@ -957,6 +1264,10 @@ class RoviaStateManager extends EventEmitter {
     this.schedulePersist();
     this.emitState();
 
+    if (this.state.connection.backend) {
+      return;
+    }
+
     await Promise.allSettled(
       this.state.todos.map((todo) => this.safeSyncTodo(todo))
     );
@@ -985,6 +1296,7 @@ class RoviaStateManager extends EventEmitter {
       status: "pending",
       isActive: !hasActiveTodo,
       priority: 1,
+      scheduledAt: payload.scheduledAt || null,
       updatedAt: new Date().toISOString()
     };
 
@@ -1045,6 +1357,8 @@ class RoviaStateManager extends EventEmitter {
     distanceMeters,
     wearableRssi,
     pressureValue,
+    pressurePercent,
+    pressureRaw,
     pressureLevel,
     sourceDevice,
     skipTelemetrySync = false
@@ -1052,6 +1366,15 @@ class RoviaStateManager extends EventEmitter {
     const nextPhysioState = physioState || this.state.metrics.physioState;
     const nextHrv = hrv ?? this.state.metrics.hrv;
     const nextStressScore = stressScore ?? this.state.metrics.stressScore;
+    const nextPressurePercent = normalizePressurePercent(
+      pressureValue,
+      pressurePercent
+    );
+    const nextPressureRaw = normalizePressureRaw(
+      pressureValue,
+      pressureRaw,
+      pressurePercent
+    );
 
     this.state.metrics = {
       ...this.state.metrics,
@@ -1073,8 +1396,9 @@ class RoviaStateManager extends EventEmitter {
           : this.state.metrics.distanceMeters,
       wearableRssi:
         wearableRssi !== undefined ? wearableRssi : this.state.metrics.wearableRssi,
-      pressureValue:
-        pressureValue !== undefined ? pressureValue : this.state.metrics.pressureValue,
+      pressureValue: nextPressurePercent,
+      pressurePercent: nextPressurePercent,
+      pressureRaw: nextPressureRaw,
       pressureLevel: pressureLevel || this.state.metrics.pressureLevel,
       sourceDevice: sourceDevice || this.state.metrics.sourceDevice,
       lastSensorAt: new Date().toISOString()
@@ -1105,7 +1429,9 @@ class RoviaStateManager extends EventEmitter {
           stressScore: nextStressScore,
           distanceMeters,
           wearableRssi,
-          pressureValue,
+          pressureValue: nextPressurePercent,
+          pressurePercent: nextPressurePercent,
+          pressureRaw: nextPressureRaw,
           pressureLevel,
           sourceDevice
         }
@@ -1174,6 +1500,12 @@ class RoviaStateManager extends EventEmitter {
     this.emitState();
   }
 
+  async setCameraEnabled(cameraEnabled) {
+    this.state.settings.cameraEnabled = Boolean(cameraEnabled);
+    this.schedulePersist();
+    this.emitState();
+  }
+
   async setWearableConnection(isConnected) {
     this.state.connection.wearable = isConnected;
     if (!isConnected) {
@@ -1181,6 +1513,18 @@ class RoviaStateManager extends EventEmitter {
     }
     this.recomputeRuntimeStatus();
     this.emitState();
+  }
+
+  registerSqueezePulse(timestamp) {
+    const timeMs = Number.isFinite(Date.parse(timestamp))
+      ? new Date(timestamp).getTime()
+      : Date.now();
+
+    this.squeezePulseTimes = this.squeezePulseTimes
+      .filter((entry) => Number.isFinite(entry))
+      .filter((entry) => timeMs - entry <= SQUEEZE_STATS_WINDOW_MS);
+    this.squeezePulseTimes.push(timeMs);
+    this.state.squeeze = summarizeSqueezePulseTimes(this.squeezePulseTimes, timeMs);
   }
 
   async ingestSidecarEvent(event) {
@@ -1199,6 +1543,8 @@ class RoviaStateManager extends EventEmitter {
         distanceMeters: event.distanceMeters,
         wearableRssi: event.wearableRssi,
         pressureValue: event.pressureValue,
+        pressurePercent: event.pressurePercent,
+        pressureRaw: event.pressureRaw,
         pressureLevel: event.pressureLevel,
         sourceDevice: event.sourceDevice || event.deviceId,
         skipTelemetrySync: Boolean(event.syncedBySidecar)
@@ -1212,6 +1558,31 @@ class RoviaStateManager extends EventEmitter {
 
     if (event.type === "band_alert") {
       this.pushCue("hint", event.message || "手环提醒已触发", "soft");
+      this.emitState();
+      return;
+    }
+
+    if (event.type === "squeeze_pulse") {
+      const nextPressurePercent = normalizePressurePercent(
+        event.pressureValue,
+        event.pressurePercent
+      );
+      const nextPressureRaw = normalizePressureRaw(
+        event.pressureValue,
+        event.pressureRaw,
+        event.pressurePercent
+      );
+      this.state.metrics = {
+        ...this.state.metrics,
+        pressureValue: nextPressurePercent,
+        pressurePercent: nextPressurePercent,
+        pressureRaw: nextPressureRaw,
+        pressureLevel: event.pressureLevel || this.state.metrics.pressureLevel,
+        sourceDevice: event.sourceDevice || event.deviceId || this.state.metrics.sourceDevice,
+        lastSensorAt: event.timestamp || new Date().toISOString()
+      };
+      this.registerSqueezePulse(event.timestamp);
+      this.schedulePersist();
       this.emitState();
       return;
     }
@@ -1359,6 +1730,7 @@ class RoviaStateManager extends EventEmitter {
   async persistState() {
     await this.storage.save({
       ...this.state,
+      squeeze: buildDefaultSqueezeState(),
       connection: {
         ...this.state.connection
       }
@@ -1372,7 +1744,32 @@ class RoviaStateManager extends EventEmitter {
     this.emitState();
   }
 
+  markBackendUnavailable(logLabel, error) {
+    console.warn(logLabel, error);
+    this.state.connection.backend = false;
+    this.updateSyncMode();
+    this.emitState();
+  }
+
   async safeSyncTodo(todo) {
+    if (this.state.connection.backend) {
+      try {
+        const remoteTodo = todo.backendSynced
+          ? await this.backend.updateTodo(todo.id, todo)
+          : await this.backend.createTodo(todo);
+
+        if (remoteTodo?.id) {
+          this.replaceTodoAfterBackendSync(todo.id, remoteTodo);
+          this.state.remoteData.lastSyncedAt = new Date().toISOString();
+          this.schedulePersist();
+          this.emitState();
+        }
+      } catch (error) {
+        this.markBackendUnavailable("[backend] todo sync failed", error);
+      }
+      return;
+    }
+
     if (!this.state.connection.supabase) {
       return;
     }
@@ -1385,6 +1782,68 @@ class RoviaStateManager extends EventEmitter {
   }
 
   async safeSyncFocusSession(session) {
+    if (this.state.connection.backend) {
+      try {
+        let syncedSession = null;
+
+        if (isActiveFocusStatus(session.status)) {
+          if (session.backendSynced) {
+            return;
+          }
+
+          syncedSession = this.mergeBackendFocusSession(
+            await this.backend.startFocusSession({
+              durationMinutes: Math.max(
+                1,
+                Math.round((session.durationSec || DEFAULT_FOCUS_DURATION_SEC) / 60)
+              ),
+              triggerSource: session.triggerSource
+            }),
+            session
+          );
+
+          if (this.state.focusSession?.id === session.id) {
+            this.state.focusSession = syncedSession;
+          }
+        } else {
+          let sessionToFinish = session;
+
+          if (!session.backendSynced) {
+            const startedSession = await this.backend.startFocusSession({
+              durationMinutes: Math.max(
+                1,
+                Math.round((session.durationSec || DEFAULT_FOCUS_DURATION_SEC) / 60)
+              ),
+              triggerSource: session.triggerSource
+            });
+            sessionToFinish = this.mergeBackendFocusSession(startedSession, session);
+          }
+
+          syncedSession = this.mergeBackendFocusSession(
+            await this.backend.finishFocusSession({
+              sessionId: sessionToFinish.id,
+              status: session.status
+            }),
+            sessionToFinish
+          );
+
+          if (this.state.lastCompletedSession?.id === session.id) {
+            this.state.lastCompletedSession = syncedSession;
+          }
+        }
+
+        if (syncedSession?.id) {
+          this.state.remoteData.lastSyncedAt = new Date().toISOString();
+          await this.refreshBackendFocusData();
+          this.schedulePersist();
+          this.emitState();
+        }
+      } catch (error) {
+        this.markBackendUnavailable("[backend] focus session sync failed", error);
+      }
+      return;
+    }
+
     if (!this.state.connection.supabase) {
       return;
     }
@@ -1410,6 +1869,8 @@ class RoviaStateManager extends EventEmitter {
         distanceMeters: this.state.metrics.distanceMeters,
         wearableRssi: this.state.metrics.wearableRssi,
         pressureValue: this.state.metrics.pressureValue,
+        pressurePercent: this.state.metrics.pressurePercent,
+        pressureRaw: this.state.metrics.pressureRaw,
         pressureLevel: this.state.metrics.pressureLevel,
         sourceDevice: this.state.metrics.sourceDevice,
         physioState: this.state.metrics.physioState,

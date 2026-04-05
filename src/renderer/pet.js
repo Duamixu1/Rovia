@@ -9,6 +9,11 @@ const statusCopy = {
 };
 
 const shell = document.getElementById("pet-shell");
+const petCameraBox = document.getElementById("pet-camera-box");
+const petCameraCollapse = document.getElementById("pet-camera-collapse");
+const petCameraPreview = document.getElementById("pet-camera-preview");
+const petCameraEmpty = document.getElementById("pet-camera-empty");
+const petCameraCopy = document.getElementById("pet-camera-copy");
 const petDock = document.getElementById("pet-dock");
 const timerRing = document.getElementById("timer-ring");
 const timerText = document.getElementById("timer-text");
@@ -34,6 +39,12 @@ let latestState = null;
 let locateDrag = null;
 let quitPromptOpen = false;
 let actionMenuOpen = false;
+let petCameraStream = null;
+let petCameraBusy = false;
+let petCameraState = "idle";
+let petCameraRequestSeq = 0;
+let petCameraRequestTimer = null;
+let petCameraDismissed = false;
 
 const icons = {
   play: `
@@ -86,6 +97,180 @@ function closeActionMenu() {
   }
 
   setActionMenu(false);
+}
+
+function renderPetCameraState({ state, message }) {
+  petCameraState = state;
+  const enabled = Boolean(latestState?.settings?.cameraEnabled);
+  petCameraBox.hidden = petCameraDismissed || (!enabled && state === "idle");
+  petCameraBox.dataset.enabled = String(enabled);
+  petCameraBox.dataset.cameraState = state;
+
+  if (state === "live") {
+    petCameraEmpty.hidden = true;
+    petCameraCopy.textContent = message;
+    return;
+  }
+
+  petCameraEmpty.hidden = false;
+  petCameraCopy.textContent = message;
+}
+
+function clearPetCameraRequestTimer() {
+  if (!petCameraRequestTimer) {
+    return;
+  }
+
+  window.clearTimeout(petCameraRequestTimer);
+  petCameraRequestTimer = null;
+}
+
+function syncPetCameraPreference(state) {
+  const desiredEnabled = Boolean(state?.settings?.cameraEnabled);
+
+  if (desiredEnabled) {
+    petCameraDismissed = false;
+  }
+
+  if (!desiredEnabled) {
+    if (petCameraStream || petCameraState !== "idle") {
+      stopPetCamera();
+    } else {
+      petCameraBox.hidden = true;
+    }
+    return;
+  }
+
+  petCameraBox.hidden = false;
+  if (!petCameraStream && !petCameraBusy && petCameraState === "idle") {
+    void startPetCamera();
+  }
+}
+
+async function startPetCamera({ force = false } = {}) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    renderPetCameraState({
+      state: "error",
+      message: "当前环境不支持摄像头预览"
+    });
+    return;
+  }
+
+  if (petCameraBusy || (!force && petCameraStream)) {
+    return;
+  }
+
+  if (force && petCameraState === "error") {
+    petCameraState = "idle";
+  }
+
+  petCameraDismissed = false;
+  const requestId = ++petCameraRequestSeq;
+  petCameraBusy = true;
+  clearPetCameraRequestTimer();
+  petCameraRequestTimer = window.setTimeout(() => {
+    if (requestId !== petCameraRequestSeq || petCameraState !== "loading") {
+      return;
+    }
+
+    petCameraRequestSeq += 1;
+    petCameraBusy = false;
+    renderPetCameraState({
+      state: "error",
+      message: "摄像头连接超时，点击折叠后可关闭"
+    });
+  }, 10000);
+
+  renderPetCameraState({
+    state: "loading",
+    message: "正在连接摄像头..."
+  });
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: "user",
+        width: { ideal: 640 },
+        height: { ideal: 360 }
+      }
+    });
+
+    if (requestId !== petCameraRequestSeq || !latestState?.settings?.cameraEnabled) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+
+    clearPetCameraRequestTimer();
+    petCameraStream = stream;
+    petCameraPreview.srcObject = stream;
+    try {
+      await petCameraPreview.play();
+    } catch (error) {
+      // autoplay may briefly race with srcObject assignment in Electron webviews
+    }
+    renderPetCameraState({
+      state: "live",
+      message: "摄像头已连接"
+    });
+  } catch (error) {
+    if (requestId !== petCameraRequestSeq) {
+      return;
+    }
+
+    clearPetCameraRequestTimer();
+    renderPetCameraState({
+      state: "error",
+      message:
+        error?.name === "NotAllowedError"
+          ? "请在系统设置里允许 Rovia 使用摄像头"
+          : "摄像头暂时不可用，点击折叠关闭"
+    });
+  } finally {
+    if (requestId === petCameraRequestSeq) {
+      petCameraBusy = false;
+    }
+  }
+}
+
+function stopPetCamera() {
+  petCameraRequestSeq += 1;
+  clearPetCameraRequestTimer();
+  if (petCameraStream) {
+    petCameraStream.getTracks().forEach((track) => track.stop());
+  }
+  petCameraStream = null;
+  if (petCameraPreview) {
+    petCameraPreview.srcObject = null;
+  }
+  renderPetCameraState({
+    state: "idle",
+    message: "点击开启摄像头"
+  });
+  petCameraBox.hidden = true;
+}
+
+function markPetCameraLive() {
+  if (!petCameraStream || petCameraDismissed) {
+    return;
+  }
+
+  renderPetCameraState({
+    state: "live",
+    message: "摄像头已连接"
+  });
+}
+
+function getPetPressurePercent(metrics = {}) {
+  if (Number.isFinite(Number(metrics.pressurePercent))) {
+    return Number(metrics.pressurePercent);
+  }
+
+  if (Number.isFinite(Number(metrics.pressureRaw))) {
+    return Math.min(100, Math.max(0, (Number(metrics.pressureRaw) / 4095) * 100));
+  }
+
+  return Math.min(100, Math.max(0, Number(metrics.pressureValue) || 0));
 }
 
 async function requestQuit() {
@@ -182,10 +367,15 @@ function renderActions(state) {
 }
 
 function render(state) {
+  latestState = state;
   shell.dataset.status = state.runtimeStatus;
   shell.dataset.hasSession = String(Boolean(state.focusSession));
   secondaryAction.dataset.active = String(Boolean(state.panelOpen));
   window.roviaBlob?.setStatus(state.runtimeStatus);
+  window.roviaBlob?.setSqueezeActivity({
+    ratePerMinute: state.squeeze?.ratePerMinute || 0,
+    pressurePercent: getPetPressurePercent(state.metrics)
+  });
 
   if (state.focusSession) {
     timerText.textContent = formatTime(state.focusSession.remainingSec);
@@ -208,12 +398,11 @@ function render(state) {
   );
 
   renderActions(state);
+  syncPetCameraPreference(state);
   if (!state.focusSession && quitPromptOpen) {
     setQuitPrompt(false);
   }
   petLive.textContent = state.lastCue?.label || statusCopy[state.runtimeStatus];
-
-  latestState = state;
 }
 
 locateAction.addEventListener("pointerdown", async (event) => {
@@ -330,6 +519,28 @@ document.addEventListener("pointerdown", (event) => {
   }
 
   closeActionMenu();
+});
+
+petCameraPreview?.addEventListener("loadeddata", () => {
+  markPetCameraLive();
+});
+
+petCameraPreview?.addEventListener("playing", () => {
+  markPetCameraLive();
+});
+
+petCameraCollapse?.addEventListener("click", async (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  petCameraDismissed = true;
+  stopPetCamera();
+  await window.rovia.setCameraEnabled(false);
+  petLive.textContent = "摄像头小窗已折叠";
+});
+
+window.addEventListener("beforeunload", () => {
+  clearPetCameraRequestTimer();
+  stopPetCamera();
 });
 
 window.rovia.getState().then(render);

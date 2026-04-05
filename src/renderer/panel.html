@@ -8,7 +8,7 @@
     />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Rovia Panel</title>
-    <link rel="stylesheet" href="./panel.css?v=20260405-11" />
+    <link rel="stylesheet" href="./panel.css?v=20260405-20" />
   </head>
   <body>
     <main class="panel-shell">
@@ -19,28 +19,6 @@
             <h1 id="panel-greeting" class="header-greeting">Good morning.</h1>
           </div>
           <div class="header-tools">
-            <button
-              id="locale-toggle"
-              class="header-button locale-button"
-              type="button"
-              data-i18n-aria-label="app.localeToggle"
-              data-i18n-title="app.localeToggle"
-            >
-              EN
-            </button>
-            <button
-              id="profile-button"
-              class="header-button"
-              type="button"
-              data-i18n-aria-label="app.profile"
-              data-i18n-title="app.profile"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M12 12a4.25 4.25 0 1 0 0-8.5 4.25 4.25 0 0 0 0 8.5Zm0 2c-4.2 0-7.5 2.3-7.5 5.25 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25C19.5 16.3 16.2 14 12 14Z"
-                />
-              </svg>
-            </button>
             <button
               id="quit-button"
               class="header-button"
@@ -74,15 +52,6 @@
           </button>
           <button id="tab-todo" class="tab-button" data-tab="todo" type="button" data-i18n="tabs.todo">
             任务
-          </button>
-          <button
-            id="tab-device"
-            class="tab-button"
-            data-tab="device"
-            type="button"
-            data-i18n="tabs.device"
-          >
-            设备
           </button>
           <button
             id="tab-friend"
@@ -169,6 +138,7 @@
               <p class="card-subtle">登录后这里会显示最近同步的 focus_sessions。</p>
             </div>
           </section>
+
         </section>
 
         <section id="page-todo" class="panel-page">
@@ -212,6 +182,16 @@
                 data-i18n-placeholder="todo.newTodoPlaceholder"
                 data-i18n-aria-label="todo.newTodoPlaceholder"
               />
+              <input
+                id="todo-date"
+                type="date"
+                aria-label="任务日期"
+              />
+              <input
+                id="todo-time"
+                type="time"
+                aria-label="任务时间"
+              />
               <select id="todo-tag" aria-label="任务类型">
                 <option value="study" data-i18n="tags.study">学习</option>
                 <option value="work" data-i18n="tags.work">工作</option>
@@ -229,6 +209,100 @@
               <span class="sys-label" data-i18n="todo.stream">任务面板</span>
             </div>
             <div id="todo-list" class="todo-list"></div>
+          </section>
+        </section>
+
+        <section id="page-squeeze" class="panel-page">
+          <section
+            id="squeeze-hero-card"
+            class="card card-dark focus-hero-card squeeze-hero-card"
+            data-regulation="steady"
+          >
+            <div class="focus-hero-head">
+              <span class="sys-label" data-i18n="squeeze.live">捏捏实时状态</span>
+              <span id="squeeze-regulation-pill" class="status-pill small">calm</span>
+            </div>
+            <div class="squeeze-hero-grid">
+              <div
+                id="squeeze-visual-stage"
+                class="squeeze-visual-stage"
+                data-regulation="steady"
+                style="--pressure-ratio: 0; --frequency-ratio: 0"
+              >
+                <div class="squeeze-stage-halo" aria-hidden="true"></div>
+                <div class="squeeze-stage-grid" aria-hidden="true"></div>
+                <div class="squeeze-rovia-avatar" aria-hidden="true">
+                  <span class="squeeze-rovia-eye squeeze-rovia-eye-left"></span>
+                  <span class="squeeze-rovia-eye squeeze-rovia-eye-right"></span>
+                </div>
+                <div class="squeeze-frequency-badge">
+                  <span class="metric-label">RPM</span>
+                  <strong id="squeeze-live-rate">0</strong>
+                </div>
+              </div>
+              <div class="squeeze-hero-metrics">
+                <div>
+                  <p class="metric-label" data-i18n="squeeze.currentLevel">当前力度</p>
+                  <h2 id="squeeze-live-level" class="squeeze-live-level">Idle</h2>
+                </div>
+                <div class="squeeze-pressure-chip">
+                  <span class="metric-label" data-i18n="squeeze.pressure">压力值</span>
+                  <strong id="squeeze-live-pressure">0</strong>
+                  <span id="squeeze-live-pressure-meta" class="squeeze-pressure-meta">0 / 4095</span>
+                </div>
+                <div class="squeeze-pressure-chip squeeze-pressure-chip-soft">
+                  <span class="metric-label" data-i18n="squeeze.mappedPressure">映射压力</span>
+                  <strong id="squeeze-live-percent">0%</strong>
+                  <span id="squeeze-live-percent-meta" class="squeeze-pressure-meta">0%</span>
+                </div>
+              </div>
+            </div>
+            <div class="squeeze-range-meter" aria-hidden="true">
+              <div class="squeeze-range-track">
+                <span id="squeeze-range-fill" class="squeeze-range-fill"></span>
+              </div>
+              <div class="squeeze-range-scale">
+                <span>0</span>
+                <span>2048</span>
+                <span>4095</span>
+              </div>
+            </div>
+            <p id="squeeze-guidance" class="card-subtle light">
+              还没有检测到捏捏动作，连接设备后这里会显示你的调节节奏。
+            </p>
+          </section>
+
+          <section class="card card-light squeeze-dashboard-card">
+            <div class="section-head compact">
+              <span class="sys-label inline" data-i18n="squeeze.frequency">频率数据</span>
+            </div>
+            <div class="focus-kpi-grid">
+              <article class="focus-kpi-card">
+                <span class="metric-label" data-i18n="squeeze.lastMinute">最近 1 分钟</span>
+                <strong id="squeeze-count-minute" class="focus-kpi-value">0</strong>
+                <p id="squeeze-count-minute-meta" class="focus-kpi-meta">0 / min</p>
+              </article>
+              <article class="focus-kpi-card">
+                <span class="metric-label" data-i18n="squeeze.lastFiveMinutes">最近 5 分钟</span>
+                <strong id="squeeze-count-five" class="focus-kpi-value">0</strong>
+                <p id="squeeze-count-five-meta" class="focus-kpi-meta">stable</p>
+              </article>
+              <article class="focus-kpi-card">
+                <span class="metric-label" data-i18n="squeeze.lastDetected">最近一次</span>
+                <strong id="squeeze-last-seen" class="focus-kpi-value">--</strong>
+                <p id="squeeze-last-seen-meta" class="focus-kpi-meta">No pulse</p>
+              </article>
+            </div>
+          </section>
+
+          <section class="card card-light">
+            <div class="section-head compact">
+              <span class="sys-label inline" data-i18n="squeeze.timeline">10 分钟脉冲分布</span>
+            </div>
+            <div id="squeeze-timeline-chart" class="squeeze-timeline-chart"></div>
+            <p id="squeeze-pattern-copy" class="card-subtle">
+              频率越高，越可能说明你正在用捏捏维持专注或缓冲压力。
+            </p>
           </section>
         </section>
 
@@ -282,6 +356,15 @@
             </div>
             <div id="friend-list" class="friend-list"></div>
           </section>
+
+          <section class="card card-light">
+            <div class="section-head">
+              <span class="sys-label" data-i18n="friend.ranking">专注排行榜</span>
+              <span id="friend-ranking-self" class="status-pill small">我的名次 #--</span>
+            </div>
+            <div id="friend-ranking-podium" class="friend-ranking-podium"></div>
+            <div id="friend-ranking-list" class="friend-ranking-list"></div>
+          </section>
         </section>
 
         <section id="page-device" class="panel-page">
@@ -316,36 +399,118 @@
 
           <section class="card card-light">
             <div class="section-head">
-              <span class="sys-label" data-i18n="device.controls">设备控制</span>
+              <span class="sys-label">BLE DEVICE LINK</span>
+              <button id="device-scan-refresh" class="quiet-button" type="button">刷新设备列表</button>
             </div>
-            <div class="control-section device-section">
-              <div class="control-group">
-                <span class="sys-label inline" data-i18n="device.physioPreset">生理预设</span>
-                <div class="chip-row">
-                  <button data-physio="ready" class="chip-button" type="button" data-i18n="states.ready">
-                    准备好
-                  </button>
-                  <button data-physio="strained" class="chip-button" type="button">
-                    <span data-i18n="states.strained">紧绷</span>
-                  </button>
-                  <button data-physio="unknown" class="chip-button" type="button" data-i18n="states.unknown">
-                    未知
-                  </button>
+            <div class="device-link-meta">
+              <p id="device-scan-copy" class="card-subtle">
+                扫描附近 BLE 设备后，分别选择手环和捏捏。前端不处理 UUID，所有匹配与连接都交给后端。
+              </p>
+              <p id="device-scan-feedback" class="card-subtle"></p>
+            </div>
+            <div class="device-link-grid">
+              <article class="device-link-card" data-device-type="wristband">
+                <div class="device-link-head">
+                  <div>
+                    <span class="sys-label inline">WRISTBAND</span>
+                    <h3 class="device-link-title">手环设备</h3>
+                  </div>
+                  <span id="wristband-connection-state" class="status-pill small">未选择</span>
                 </div>
-              </div>
-              <div class="control-group">
-                <span class="sys-label inline" data-i18n="device.presencePreset">距离预设</span>
-                <div class="chip-row">
-                  <button data-presence="near" class="chip-button" type="button" data-i18n="states.near">
-                    靠近
-                  </button>
-                  <button data-presence="far" class="chip-button" type="button" data-i18n="states.far">
-                    远离
-                  </button>
+                <label class="device-select-field">
+                  <span class="metric-label">扫描结果</span>
+                  <select id="wristband-device-select" class="device-select-input" aria-label="选择手环设备">
+                    <option value="">请选择手环设备</option>
+                  </select>
+                </label>
+                <div class="device-selection-line">
+                  <span class="metric-label">当前选择</span>
+                  <strong id="wristband-selected-name">未选择</strong>
+                </div>
+                <div class="device-mini-grid">
+                  <article class="device-mini-card">
+                    <span class="metric-label">RSSI</span>
+                    <strong id="wristband-rssi">--</strong>
+                  </article>
+                  <article class="device-mini-card">
+                    <span class="metric-label">在位</span>
+                    <strong id="wristband-presence">--</strong>
+                  </article>
+                  <article class="device-mini-card">
+                    <span class="metric-label">HRV</span>
+                    <strong id="wristband-hrv">--</strong>
+                  </article>
+                </div>
+                <p id="wristband-connection-copy" class="card-subtle">
+                  选择设备后由后端自动识别输入/输出特征并建立连接。
+                </p>
+                <div class="action-row device-action-row">
+                  <button id="wristband-save-button" class="primary-button" type="button">保存选择</button>
+                  <button id="wristband-reconnect-button" class="secondary-button" type="button">重新连接</button>
+                  <button id="wristband-disconnect-button" class="secondary-button" type="button">断开连接</button>
+                </div>
+              </article>
+
+              <article class="device-link-card" data-device-type="squeeze">
+                <div class="device-link-head">
+                  <div>
+                    <span class="sys-label inline">SQUEEZE</span>
+                    <h3 class="device-link-title">捏捏设备</h3>
+                  </div>
+                  <span id="squeeze-connection-state" class="status-pill small">未选择</span>
+                </div>
+                <label class="device-select-field">
+                  <span class="metric-label">扫描结果</span>
+                  <select id="squeeze-device-select" class="device-select-input" aria-label="选择捏捏设备">
+                    <option value="">请选择捏捏设备</option>
+                  </select>
+                </label>
+                <div class="device-selection-line">
+                  <span class="metric-label">当前选择</span>
+                  <strong id="squeeze-selected-name">未选择</strong>
+                </div>
+                <div class="device-mini-grid">
+                  <article class="device-mini-card">
+                    <span class="metric-label">在线状态</span>
+                    <strong id="squeeze-online-state">--</strong>
+                  </article>
+                  <article class="device-mini-card">
+                    <span class="metric-label">压力原始值</span>
+                    <strong id="squeeze-pressure-raw">--</strong>
+                  </article>
+                </div>
+                <p id="squeeze-connection-copy" class="card-subtle">
+                  只选择设备名，UUID 匹配和 notify/read/write 分流全部由后端自动处理。
+                </p>
+                <div class="action-row device-action-row">
+                  <button id="squeeze-save-button" class="primary-button" type="button">保存选择</button>
+                  <button id="squeeze-reconnect-button" class="secondary-button" type="button">重新连接</button>
+                  <button id="squeeze-disconnect-button" class="secondary-button" type="button">断开连接</button>
                 </div>
               </div>
             </div>
           </section>
+
+          <section class="card card-light">
+            <div class="section-head">
+              <span class="sys-label">Camera</span>
+              <div class="camera-head-actions">
+                <span id="camera-status" class="status-pill small">idle</span>
+              </div>
+            </div>
+            <div class="camera-card camera-card-controls">
+              <div class="camera-copy-shell">
+                <p id="camera-copy" class="card-subtle">
+                  打开摄像头后，会在 Rovia 上方的小窗口显示实时画面。
+                </p>
+              </div>
+              <div class="action-row camera-action-row">
+                <button id="camera-start" class="primary-button" type="button">打开摄像头</button>
+                <button id="camera-stop" class="secondary-button" type="button">关闭摄像头</button>
+              </div>
+            </div>
+          </section>
+
         </section>
 
         <section id="page-account" class="panel-page">
@@ -359,33 +524,43 @@
                 </p>
               </div>
               <form id="auth-form" class="auth-form">
-                <input
-                  id="auth-email"
-                  type="email"
-                  placeholder="邮箱"
-                  autocomplete="username"
-                  aria-label="登录邮箱"
-                  data-i18n-placeholder="account.emailPlaceholder"
-                  data-i18n-aria-label="account.emailPlaceholder"
-                />
-                <input
-                  id="auth-password"
-                  type="password"
-                  placeholder="密码"
-                  autocomplete="current-password"
-                  aria-label="登录密码"
-                  data-i18n-placeholder="account.passwordPlaceholder"
-                  data-i18n-aria-label="account.passwordPlaceholder"
-                />
-                <button id="auth-submit" class="primary-button compact" type="submit" data-i18n="account.signIn">
-                  登录
-                </button>
-                <button id="auth-register" class="secondary-button compact" type="button" data-i18n="account.signUp">
-                  注册
-                </button>
-                <button id="auth-demo" class="secondary-button compact" type="button" data-i18n="account.demo">
-                  演示
-                </button>
+                <div class="auth-input-grid">
+                  <label class="auth-field">
+                    <span class="auth-field-label" data-i18n="account.email">邮箱</span>
+                    <input
+                      id="auth-email"
+                      type="email"
+                      placeholder="you@domain.com"
+                      autocomplete="username"
+                      aria-label="登录邮箱"
+                      data-i18n-placeholder="account.emailPlaceholder"
+                      data-i18n-aria-label="account.emailPlaceholder"
+                    />
+                  </label>
+                  <label class="auth-field">
+                    <span class="auth-field-label" data-i18n="account.password">密码</span>
+                    <input
+                      id="auth-password"
+                      type="password"
+                      placeholder="至少 6 位"
+                      autocomplete="current-password"
+                      aria-label="登录密码"
+                      data-i18n-placeholder="account.passwordPlaceholder"
+                      data-i18n-aria-label="account.passwordPlaceholder"
+                    />
+                  </label>
+                </div>
+                <div class="auth-action-row">
+                  <button id="auth-submit" class="primary-button auth-primary" type="submit" data-i18n="account.signIn">
+                    登录
+                  </button>
+                  <button id="auth-register" class="secondary-button auth-secondary" type="button" data-i18n="account.signUp">
+                    注册
+                  </button>
+                  <button id="auth-demo" class="secondary-button auth-secondary" type="button" data-i18n="account.demo">
+                    演示
+                  </button>
+                </div>
               </form>
               <div id="auth-user-actions" class="auth-user-actions" hidden>
                 <span id="auth-email-pill" class="status-pill small">not signed in</span>
@@ -438,6 +613,6 @@
       </section>
     </main>
 
-    <script type="module" src="./panel.js?v=20260405-11"></script>
+    <script type="module" src="./panel.js?v=20260405-20"></script>
   </body>
 </html>
