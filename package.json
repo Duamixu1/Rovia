@@ -1,22 +1,50 @@
 {
-  "name": "rovia-desktop-prototype",
-  "version": "0.1.0",
-  "description": "Rovia Desktop pet prototype with task panel, sensor simulation, and optional Supabase sync.",
+  "name": "rovia",
+  "version": "1.0.0",
+  "description": "Rovia 桌面桌宠与任务伴侣",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
-    "check": "node --check src/main/main.js && node --check src/main/backend-adapter.js && node --check src/main/backend-http-client.js && node --check src/main/state-manager.js && node --check src/main/storage.js && node --check src/main/supabase-service.js && node --check src/main/sidecar-client.js && node --check src/shared/rovia-schema.js && node --check src/preload.js && node --check src/renderer/pet.js && node --check src/renderer/pet-blob.js && node --check src/renderer/panel.js"
+    "build:icon": "node scripts/build-mac-icon.js",
+    "build:mac": "npm run build:icon && electron-builder --mac dir",
+    "install:desktop": "npm run build:mac && node scripts/install-desktop-app.js"
   },
-  "engines": {
-    "node": ">=20"
-  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
   "dependencies": {
-    "@supabase/supabase-js": "^2.49.8",
-    "dotenv": "^16.5.0",
-    "electron": "^35.1.5",
     "simplex-noise": "^4.0.3",
-    "three": "^0.176.0",
-    "ws": "^8.18.1"
+    "three": "^0.184.0"
+  },
+  "devDependencies": {
+    "electron": "^41.2.2",
+    "electron-builder": "^26.8.1"
+  },
+  "build": {
+    "appId": "com.rovia.desktop",
+    "productName": "Rovia",
+    "asar": true,
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.icns"
+    }
   }
 }

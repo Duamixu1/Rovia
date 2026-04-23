@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Rovia</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="window-shell">
+      <header class="toolbar">
+        <div class="toolbar__badge">Rovia</div>
+      </header>
+
+      <main class="stage">
+        <div class="stage__aura stage__aura--one"></div>
+        <div class="stage__aura stage__aura--two"></div>
+        <div id="scene-host" aria-label="Rovia desk pet"></div>
+        <p id="stage-hint" class="stage__hint">右键打开任务总览</p>
+      </main>
+    </div>
+
+    <script src="./renderer.js"></script>
+  </body>
+</html>

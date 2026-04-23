@@ -1,0 +1,138 @@
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  font-family: "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+}
+
+button {
+  font: inherit;
+}
+
+.window-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.toolbar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  transform: translateX(-50%);
+}
+
+.toolbar__badge {
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05)),
+    rgba(17, 22, 33, 0.32);
+  box-shadow:
+    0 14px 28px rgba(31, 23, 40, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  backdrop-filter: blur(14px);
+  -webkit-app-region: drag;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.stage__aura {
+  position: absolute;
+  left: 50%;
+  top: 58%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  filter: blur(22px);
+  pointer-events: none;
+}
+
+.stage__aura--one {
+  width: 116px;
+  height: 116px;
+  background:
+    radial-gradient(circle at 35% 35%, rgba(255, 187, 214, 0.78), rgba(255, 187, 214, 0) 55%),
+    radial-gradient(circle at 65% 40%, rgba(182, 198, 255, 0.55), rgba(182, 198, 255, 0) 58%),
+    radial-gradient(circle at 50% 72%, rgba(169, 255, 225, 0.4), rgba(169, 255, 225, 0) 62%);
+  animation: floatAura 6s ease-in-out infinite;
+}
+
+.stage__aura--two {
+  width: 144px;
+  height: 118px;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 66%),
+    radial-gradient(circle at 62% 38%, rgba(255, 222, 173, 0.25), rgba(255, 222, 173, 0) 55%);
+  opacity: 0.9;
+  animation: breatheAura 7.5s ease-in-out infinite;
+}
+
+#scene-host {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+#scene-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.stage__hint {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 3;
+  margin: 0;
+  transform: translateX(-50%);
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-shadow: 0 8px 18px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+}
+
+@keyframes floatAura {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(0.98);
+  }
+
+  50% {
+    transform: translate(-49%, -52%) scale(1.05);
+  }
+}
+
+@keyframes breatheAura {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(0.94);
+    opacity: 0.66;
+  }
+
+  50% {
+    transform: translate(-51%, -48%) scale(1.05);
+    opacity: 0.92;
+  }
+}

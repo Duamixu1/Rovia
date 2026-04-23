@@ -1,705 +1,608 @@
+const fs = require("fs");
 const path = require("path");
 const {
   app,
   BrowserWindow,
   ipcMain,
-  screen,
-  session,
   Menu,
   Tray,
-  nativeImage
+  nativeImage,
+  screen
 } = require("electron");
-const dotenv = require("dotenv");
 
-const { JsonStorage } = require("./storage");
-const { SupabaseService } = require("./supabase-service");
-const { RoviaStateManager } = require("./state-manager");
-const { SidecarClient } = require("./sidecar-client");
-const { BackendEventAdapter } = require("./backend-adapter");
-const {
-  BackendHttpClient,
-  deriveBackendBaseUrl
-} = require("./backend-http-client");
-
-dotenv.config();
-app.commandLine.appendSwitch("disable-http-cache");
-
-let petWindow = null;
-let panelWindow = null;
-let stateManager = null;
-let sidecarClient = null;
-let statusTray = null;
+let mainWindow = null;
+let taskPanelWindow = null;
+let tray = null;
 let isQuitting = false;
-let pendingPanelTab = null;
-let currentLocale = "zh";
-const backendEventAdapter = new BackendEventAdapter();
+let taskStorePath = "";
 
-const VISIBLE_PANEL_TABS = [
-  { id: "focus", label: "专注" },
-  { id: "todo", label: "任务" },
-  { id: "friend", label: "好友" }
-];
-const HIDDEN_PANEL_TABS = [
-  { id: "squeeze", label: "捏捏" },
-  { id: "device", label: "设备" },
-  { id: "account", label: "账号" }
-];
-const PANEL_TABS = [...VISIBLE_PANEL_TABS, ...HIDDEN_PANEL_TABS];
+const PET_WINDOW_WIDTH = 180;
+const PET_WINDOW_HEIGHT = 228;
+const PANEL_WIDTH = 388;
+const PANEL_HEIGHT = 620;
+const CALENDAR_PANEL_WIDTH = 920;
+const CALENDAR_PANEL_HEIGHT = 760;
+const DEFAULT_TASK_CATEGORY = "未分类";
+const DEFAULT_TASK_STATUS = "未开始";
+const DEFAULT_TASK_PRIORITY = "普通";
+const TASK_STORE_SCHEMA_VERSION = 1;
 
-function createStatusBarIcon() {
-  const svg = `
-    <svg width="22" height="22" viewBox="0 0 22 22" xmlns="http://www.w3.org/2000/svg">
-      <path
-        fill="black"
-        d="M11 2.8c2.1 0 3.67.37 4.83 1.03 1.15.65 1.96 1.65 2.49 2.7.54 1.06.8 2.3.8 3.72 0 1.74-.34 3.18-1.04 4.35a6.61 6.61 0 0 1-2.85 2.62c-1.2.57-2.62.86-4.23.86-1.61 0-3.03-.29-4.23-.86a6.61 6.61 0 0 1-2.85-2.62c-.7-1.17-1.04-2.61-1.04-4.35 0-1.41.26-2.66.8-3.72.53-1.05 1.34-2.05 2.49-2.7 1.16-.66 2.73-1.03 4.83-1.03Z"
-      />
-    </svg>
-  `.trim();
-  const icon = nativeImage
-    .createFromDataURL(
-      `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`
-    )
-    .resize({ width: 16, height: 16 });
-
-  if (process.platform === "darwin") {
-    icon.setTemplateImage(true);
-  }
-
-  return icon;
+function formatDateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
-function getRuntimeCopy(state) {
-  const map = {
-    Disconnected: "离线",
-    Idle: "待机",
-    Ready: "可开始",
-    Support: "需要支持",
-    Focusing: "专注中",
-    Away: "暂时离开",
-    Completed: "已完成"
+function addDays(date, days) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+const tasks = [];
+
+function getTodayKey() {
+  return formatDateKey(new Date());
+}
+
+function createTaskId() {
+  return `task-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+}
+
+function createDefaultTasks() {
+  const now = Date.now();
+  const todayKey = getTodayKey();
+  const tomorrowKey = formatDateKey(addDays(new Date(), 1));
+
+  return [
+    {
+      id: "task-1",
+      title: "毕业论文初稿",
+      category: "深度思考",
+      status: "进行中",
+      priority: "高",
+      dueDate: todayKey,
+      dateKey: todayKey,
+      timeLabel: "19:30",
+      summary: "整理文献综述结构，完成 1.2 节的修改。",
+      checklist: [
+        { id: "task-1-sub-1", text: "补三篇参考文献", done: true },
+        { id: "task-1-sub-2", text: "重写研究问题描述", done: false }
+      ],
+      updatedAt: now - 1000 * 60 * 12
+    },
+    {
+      id: "task-2",
+      title: "修改简历项目经历",
+      category: "沟通整理",
+      status: "未开始",
+      priority: "普通",
+      dueDate: todayKey,
+      dateKey: todayKey,
+      timeLabel: "",
+      summary: "把最近一段经历改成结果导向的表达。",
+      checklist: [{ id: "task-2-sub-1", text: "补关键数据结果", done: false }],
+      updatedAt: now - 1000 * 60 * 55
+    },
+    {
+      id: "task-3",
+      title: "新产品运营设计草图",
+      category: "创意设计",
+      status: "未开始",
+      priority: "高",
+      dueDate: tomorrowKey,
+      dateKey: tomorrowKey,
+      timeLabel: "10:00",
+      summary: "先列出拉新、转化、留存三段式框架。",
+      checklist: [],
+      updatedAt: now - 1000 * 60 * 90
+    }
+  ];
+}
+
+function normalizeChecklist(items, seed = Date.now()) {
+  return Array.isArray(items)
+    ? items
+        .map((item, index) => ({
+          id: item?.id || `sub-${seed}-${index}`,
+          text: String(item?.text || "").trim(),
+          done: Boolean(item?.done)
+        }))
+        .filter((item) => item.text.length > 0)
+    : [];
+}
+
+function normalizeTask(task = {}, fallbackDateKey = getTodayKey()) {
+  const seed = Date.now();
+  const dueDate = String(task.dueDate || task.dateKey || fallbackDateKey).trim() || fallbackDateKey;
+
+  return {
+    id: String(task.id || createTaskId()).trim() || createTaskId(),
+    title: String(task.title || "未命名任务").trim() || "未命名任务",
+    category: String(task.category || DEFAULT_TASK_CATEGORY).trim() || DEFAULT_TASK_CATEGORY,
+    status: String(task.status || DEFAULT_TASK_STATUS).trim() || DEFAULT_TASK_STATUS,
+    priority: String(task.priority || DEFAULT_TASK_PRIORITY).trim() || DEFAULT_TASK_PRIORITY,
+    dueDate,
+    dateKey: dueDate,
+    timeLabel: String(task.timeLabel || "").trim(),
+    summary: String(task.summary || "").trim(),
+    checklist: normalizeChecklist(task.checklist, seed),
+    updatedAt: Number.isFinite(Number(task.updatedAt)) ? Number(task.updatedAt) : seed
+  };
+}
+
+function replaceTasks(nextTasks) {
+  tasks.splice(0, tasks.length, ...nextTasks.map((task) => normalizeTask(task)));
+}
+
+function getTaskStorePath() {
+  if (!taskStorePath) {
+    taskStorePath = path.join(app.getPath("userData"), "tasks.json");
+  }
+
+  return taskStorePath;
+}
+
+function saveTasksToDisk() {
+  const storePath = getTaskStorePath();
+  const payload = {
+    schemaVersion: TASK_STORE_SCHEMA_VERSION,
+    updatedAt: Date.now(),
+    tasks: tasks.map((task) => normalizeTask(task))
   };
 
-  return map[state?.runtimeStatus] || "Rovia";
+  fs.mkdirSync(path.dirname(storePath), { recursive: true });
+  fs.writeFileSync(storePath, JSON.stringify(payload, null, 2), "utf8");
 }
 
-function configureMediaPermissions() {
-  const mediaSession = session.defaultSession;
+function loadTasksFromDisk() {
+  const storePath = getTaskStorePath();
 
-  mediaSession.setPermissionCheckHandler((_webContents, permission) => {
-    return permission === "media" || permission === "camera";
+  if (!fs.existsSync(storePath)) {
+    replaceTasks(createDefaultTasks());
+    saveTasksToDisk();
+    return;
+  }
+
+  try {
+    const raw = fs.readFileSync(storePath, "utf8");
+    const parsed = JSON.parse(raw);
+    const storedTasks = Array.isArray(parsed) ? parsed : parsed.tasks;
+
+    if (!Array.isArray(storedTasks)) {
+      throw new Error("Invalid task store format");
+    }
+
+    replaceTasks(storedTasks);
+
+    if (!parsed.schemaVersion) {
+      saveTasksToDisk();
+    }
+  } catch (error) {
+    const backupPath = `${storePath}.corrupt-${Date.now()}`;
+
+    try {
+      fs.copyFileSync(storePath, backupPath);
+    } catch (_copyError) {
+      // Ignore backup errors and still recover with defaults.
+    }
+
+    console.error("Failed to load tasks from disk, restoring defaults.", error);
+    replaceTasks(createDefaultTasks());
+    saveTasksToDisk();
+  }
+}
+
+function getPetBounds() {
+  const { workArea } = screen.getPrimaryDisplay();
+
+  return {
+    width: PET_WINDOW_WIDTH,
+    height: PET_WINDOW_HEIGHT,
+    x: workArea.x + workArea.width - PET_WINDOW_WIDTH - 24,
+    y: workArea.y + workArea.height - PET_WINDOW_HEIGHT - 96
+  };
+}
+
+function positionWindow(window) {
+  if (!window || window.isDestroyed()) {
+    return;
+  }
+
+  const bounds = getPetBounds();
+  window.setBounds(bounds);
+}
+
+function getTaskPanelBounds() {
+  const petBounds = getPetBounds();
+
+  return {
+    width: PANEL_WIDTH,
+    height: PANEL_HEIGHT,
+    x: Math.max(24, petBounds.x - PANEL_WIDTH - 20),
+    y: Math.max(24, petBounds.y - PANEL_HEIGHT + PET_WINDOW_HEIGHT)
+  };
+}
+
+function getCalendarPanelBounds() {
+  const { workArea } = screen.getPrimaryDisplay();
+
+  return {
+    width: Math.min(CALENDAR_PANEL_WIDTH, workArea.width - 48),
+    height: Math.min(CALENDAR_PANEL_HEIGHT, workArea.height - 48),
+    x: workArea.x + Math.max(24, Math.round((workArea.width - Math.min(CALENDAR_PANEL_WIDTH, workArea.width - 48)) / 2)),
+    y: workArea.y + Math.max(24, Math.round((workArea.height - Math.min(CALENDAR_PANEL_HEIGHT, workArea.height - 48)) / 2))
+  };
+}
+
+function positionTaskPanel() {
+  if (!taskPanelWindow || taskPanelWindow.isDestroyed()) {
+    return;
+  }
+
+  taskPanelWindow.setBounds(getTaskPanelBounds());
+}
+
+function resizeTaskPanelForCalendar(isCalendarOpen) {
+  if (!taskPanelWindow || taskPanelWindow.isDestroyed()) {
+    return;
+  }
+
+  const bounds = isCalendarOpen ? getCalendarPanelBounds() : getTaskPanelBounds();
+  taskPanelWindow.setBounds(bounds);
+}
+
+function buildTrayIcon() {
+  const iconPath = path.join(__dirname, "../assets/roviaicon.png");
+  const image = nativeImage.createFromPath(iconPath).resize({
+    height: 18,
+    quality: "best"
   });
 
-  mediaSession.setPermissionRequestHandler(
-    (_webContents, permission, callback, details) => {
-      if (permission === "media" || permission === "camera") {
-        const mediaTypes = details?.mediaTypes || [];
-        callback(mediaTypes.length === 0 || mediaTypes.includes("video"));
-        return;
+  if (!image.isEmpty()) {
+    return image;
+  }
+
+  return nativeImage.createEmpty();
+}
+
+function showPetWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+
+  positionWindow(mainWindow);
+  mainWindow.show();
+  mainWindow.moveTop();
+}
+
+function hidePetWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+
+  mainWindow.hide();
+}
+
+function togglePetWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+
+  if (mainWindow.isVisible()) {
+    hidePetWindow();
+    return;
+  }
+
+  showPetWindow();
+}
+
+function buildTrayMenu() {
+  const isVisible = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible());
+
+  return Menu.buildFromTemplate([
+    {
+      label: isVisible ? "隐藏桌宠" : "显示桌宠",
+      click: () => {
+        togglePetWindow();
       }
-
-      callback(false);
-    }
-  );
-}
-
-function snapPetWindowToCorner() {
-  if (!petWindow) {
-    return;
-  }
-
-  const bounds = petWindow.getBounds();
-  const display =
-    petWindow && !petWindow.isDestroyed()
-      ? screen.getDisplayMatching(bounds)
-      : screen.getPrimaryDisplay();
-  const area = display.workArea;
-
-  const x = area.x + area.width - bounds.width - 22;
-  const y = area.y + area.height - bounds.height - 22;
-  petWindow.setPosition(Math.round(x), Math.round(y), false);
-
-  if (panelWindow && panelWindow.isVisible()) {
-    positionPanelWindow();
-  }
-}
-
-function sendPanelTab(tab) {
-  if (!panelWindow || panelWindow.isDestroyed() || !tab) {
-    return;
-  }
-
-  const isKnownTab = PANEL_TABS.some((item) => item.id === tab);
-  if (!isKnownTab) {
-    return;
-  }
-
-  if (panelWindow.webContents.isLoadingMainFrame()) {
-    pendingPanelTab = tab;
-    return;
-  }
-
-  panelWindow.webContents.send("rovia:open-panel-tab", tab);
-}
-
-function broadcastLocale(locale) {
-  currentLocale = locale === "en" ? "en" : "zh";
-
-  if (petWindow && !petWindow.isDestroyed()) {
-    petWindow.webContents.send("rovia:locale", currentLocale);
-  }
-
-  if (panelWindow && !panelWindow.isDestroyed()) {
-    panelWindow.webContents.send("rovia:locale", currentLocale);
-  }
-}
-
-function updateStatusTray(state = null) {
-  if (!statusTray) {
-    return;
-  }
-
-  const snapshot = state || stateManager?.getPublicState?.();
-  if (!snapshot) {
-    return;
-  }
-
-  const taskTitle =
-    snapshot.focusSession?.taskTitle || snapshot.activeTodo?.title || "暂无当前任务";
-  const panelToggleLabel = snapshot.panelOpen ? "收起面板" : "打开面板";
-  const focusActionLabel = snapshot.focusSession ? "结束当前专注" : "开始 20 分钟专注";
-  const soundToggleLabel = snapshot.settings?.soundEnabled ? "关闭声音" : "打开声音";
-  const cameraToggleLabel = snapshot.settings?.cameraEnabled ? "关闭摄像头" : "打开摄像头";
-  const runtimeCopy = getRuntimeCopy(snapshot);
-
-  statusTray.setToolTip(`Rovia · ${runtimeCopy}`);
-  statusTray.setContextMenu(
-    Menu.buildFromTemplate([
-      {
-        label: `状态：${runtimeCopy}`,
-        enabled: false
-      },
-      {
-        label: `任务：${taskTitle}`,
-        enabled: false
-      },
-      { type: "separator" },
-      {
-        label: panelToggleLabel,
-        click: () => {
-          togglePanel();
-        }
-      },
-      {
-        label: "打开面板页",
-        submenu: VISIBLE_PANEL_TABS.map((item) => ({
-          label: item.label,
-          click: () => {
-            showPanel(item.id);
-          }
-        }))
-      },
-      {
-        label: "更多查看",
-        submenu: [
-          {
-            label: "语言",
-            submenu: [
-              {
-                label: "中文",
-                type: "radio",
-                checked: currentLocale === "zh",
-                click: () => {
-                  broadcastLocale("zh");
-                  updateStatusTray();
-                }
-              },
-              {
-                label: "English",
-                type: "radio",
-                checked: currentLocale === "en",
-                click: () => {
-                  broadcastLocale("en");
-                  updateStatusTray();
-                }
-              }
-            ]
-          },
-          ...HIDDEN_PANEL_TABS.map((item) => ({
-            label: item.label,
-            click: () => {
-              showPanel(item.id);
-            }
-          }))
-        ]
-      },
-      { type: "separator" },
-      {
-        label: focusActionLabel,
-        click: async () => {
-          if (stateManager.getPublicState().focusSession) {
-            await stateManager.endFocusEarly();
-            return;
-          }
-
-          await stateManager.startFocus({ triggerSource: "desktop" });
-        }
-      },
-      {
-        label: soundToggleLabel,
-        click: async () => {
-          await stateManager.toggleSound();
-        }
-      },
-      {
-        label: cameraToggleLabel,
-        click: async () => {
-          const nextEnabled = !stateManager.getPublicState().settings.cameraEnabled;
-          await stateManager.setCameraEnabled(nextEnabled);
-        }
-      },
-      {
-        label: "桌宠归位",
-        click: () => {
-          snapPetWindowToCorner();
-        }
-      },
-      { type: "separator" },
-      {
-        label: "退出 Rovia",
-        click: () => {
-          isQuitting = true;
-          app.quit();
-        }
+    },
+    {
+      label: "重置位置",
+      click: () => {
+        showPetWindow();
       }
-    ])
-  );
+    },
+    { type: "separator" },
+    {
+      label: "退出",
+      click: () => {
+        app.quit();
+      }
+    }
+  ]);
 }
 
-function createStatusTray() {
-  if (statusTray) {
+function refreshTrayMenu() {
+  if (!tray) {
     return;
   }
 
-  const icon = createStatusBarIcon();
-  statusTray = new Tray(icon);
+  tray.setContextMenu(buildTrayMenu());
+}
 
-  if (process.platform === "darwin") {
-    statusTray.setIgnoreDoubleClickEvents(true);
-    statusTray.setImage(icon);
-    statusTray.setPressedImage(icon);
-    statusTray.setTitle("R");
+function createTray() {
+  if (tray) {
+    return;
   }
 
-  statusTray.on("click", () => {
-    togglePanel();
-  });
-  updateStatusTray();
-}
+  const trayIcon = buildTrayIcon();
+  tray = new Tray(trayIcon);
+  tray.setToolTip("Rovia");
 
-function createPetWindow() {
-  petWindow = new BrowserWindow({
-    width: 236,
-    height: 338,
-    frame: false,
-    transparent: true,
-    resizable: false,
-    hasShadow: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    webPreferences: {
-      preload: path.join(__dirname, "..", "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false
-    }
+  refreshTrayMenu();
+
+  tray.on("click", () => {
+    togglePetWindow();
   });
 
-  petWindow.setAlwaysOnTop(true, "screen-saver");
-  petWindow.setVisibleOnAllWorkspaces(true, {
-    visibleOnFullScreen: true
-  });
-  petWindow.loadFile(path.join(__dirname, "..", "renderer", "pet.html"), {
-    query: {
-      v: "20260405-11"
-    }
-  });
-  petWindow.webContents.on("did-finish-load", () => {
-    petWindow.webContents.send("rovia:locale", currentLocale);
-  });
-  petWindow.once("ready-to-show", () => {
-    snapPetWindowToCorner();
-  });
-
-  petWindow.on("move", () => {
-    if (panelWindow && panelWindow.isVisible()) {
-      positionPanelWindow();
-    }
-  });
-
-  petWindow.on("closed", () => {
-    petWindow = null;
+  tray.on("right-click", () => {
+    tray.popUpContextMenu(buildTrayMenu());
   });
 }
 
-function createPanelWindow() {
-  panelWindow = new BrowserWindow({
-    width: 436,
-    height: 760,
-    frame: false,
-    transparent: true,
+function createWindow() {
+  const bounds = getPetBounds();
+
+  mainWindow = new BrowserWindow({
+    ...bounds,
     show: false,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
     resizable: false,
-    alwaysOnTop: true,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
     skipTaskbar: true,
+    alwaysOnTop: true,
+    title: "Rovia",
+    backgroundColor: "#00000000",
     webPreferences: {
-      preload: path.join(__dirname, "..", "preload.js"),
-      contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: true,
+      contextIsolation: false
     }
   });
 
-  panelWindow.setAlwaysOnTop(true, "floating");
-  panelWindow.setVisibleOnAllWorkspaces(true, {
+  mainWindow.setAlwaysOnTop(true, "screen-saver");
+  mainWindow.setVisibleOnAllWorkspaces(true, {
     visibleOnFullScreen: true
   });
-  panelWindow.loadFile(path.join(__dirname, "..", "renderer", "panel.html"), {
-    query: {
-      v: "20260405-20"
-    }
+
+  mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
+
+  mainWindow.once("ready-to-show", () => {
+    mainWindow.show();
   });
 
-  panelWindow.webContents.on("did-finish-load", () => {
-    panelWindow.webContents.send("rovia:locale", currentLocale);
-    if (!pendingPanelTab) {
+  mainWindow.on("close", (event) => {
+    if (isQuitting || process.platform !== "darwin") {
       return;
     }
 
-    const nextTab = pendingPanelTab;
-    pendingPanelTab = null;
-    sendPanelTab(nextTab);
+    event.preventDefault();
+    mainWindow.hide();
   });
 
-  panelWindow.on("blur", () => {
-    if (!isQuitting) {
-      hidePanel();
-    }
+  mainWindow.on("show", () => {
+    refreshTrayMenu();
   });
 
-  panelWindow.on("close", (event) => {
-    if (!isQuitting) {
-      event.preventDefault();
-      hidePanel();
-    }
+  mainWindow.on("hide", () => {
+    refreshTrayMenu();
+  });
+
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+    refreshTrayMenu();
   });
 }
 
-function positionPanelWindow() {
-  if (!petWindow || !panelWindow) {
+function createTaskPanelWindow() {
+  if (taskPanelWindow && !taskPanelWindow.isDestroyed()) {
+    return taskPanelWindow;
+  }
+
+  taskPanelWindow = new BrowserWindow({
+    ...getTaskPanelBounds(),
+    show: false,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    title: "Rovia Tasks",
+    backgroundColor: "#00000000",
+    webPreferences: {
+      nodeIntegration: true,
+      contextIsolation: false
+    }
+  });
+
+  taskPanelWindow.setAlwaysOnTop(true, "floating");
+  taskPanelWindow.loadFile(path.join(__dirname, "../renderer/task-panel.html"));
+
+  taskPanelWindow.on("blur", () => {
+    if (!taskPanelWindow || taskPanelWindow.isDestroyed()) {
+      return;
+    }
+
+    taskPanelWindow.hide();
+  });
+
+  taskPanelWindow.on("closed", () => {
+    taskPanelWindow = null;
+  });
+
+  return taskPanelWindow;
+}
+
+function showTaskPanel() {
+  const panel = createTaskPanelWindow();
+  positionTaskPanel();
+  panel.show();
+  panel.focus();
+}
+
+function toggleTaskPanel() {
+  const panel = createTaskPanelWindow();
+
+  if (panel.isVisible()) {
+    panel.hide();
     return;
   }
 
-  const petBounds = petWindow.getBounds();
-  const panelBounds = panelWindow.getBounds();
-  const display = screen.getDisplayMatching(petBounds);
-  const area = display.workArea;
-
-  let x = petBounds.x + petBounds.width + 16;
-  const y = Math.min(
-    Math.max(area.y + 20, petBounds.y - 24),
-    area.y + area.height - panelBounds.height - 20
-  );
-
-  if (x + panelBounds.width > area.x + area.width - 20) {
-    x = petBounds.x - panelBounds.width - 16;
-  }
-
-  x = Math.max(area.x + 20, x);
-  panelWindow.setPosition(Math.round(x), Math.round(y), false);
+  showTaskPanel();
 }
 
-function showPanel(targetTab = null) {
-  if (!panelWindow) {
-    return;
-  }
+function normalizeTasksForView() {
+  return tasks
+    .slice()
+    .sort((left, right) => {
+      if (left.dateKey !== right.dateKey) {
+        return left.dateKey.localeCompare(right.dateKey);
+      }
 
-  positionPanelWindow();
-  panelWindow.show();
-  if (targetTab) {
-    sendPanelTab(targetTab);
-  }
-  panelWindow.focus();
-  stateManager.setPanelOpen(true);
+      if (left.timeLabel !== right.timeLabel) {
+        return left.timeLabel.localeCompare(right.timeLabel);
+      }
+
+      return right.updatedAt - left.updatedAt;
+    })
+    .map((task) => ({
+      ...task,
+      priority: task.priority || DEFAULT_TASK_PRIORITY,
+      dueDate: task.dueDate || task.dateKey || getTodayKey(),
+      dateKey: task.dateKey || task.dueDate || getTodayKey(),
+      checklist: task.checklist.map((item) => ({ ...item }))
+    }));
 }
 
-function hidePanel() {
-  if (!panelWindow) {
-    return;
-  }
+function upsertTask(payload) {
+  if (payload.id) {
+    const existing = tasks.find((task) => task.id === payload.id);
 
-  panelWindow.hide();
-  stateManager.setPanelOpen(false);
-}
-
-function togglePanel(targetTab = null) {
-  if (!panelWindow) {
-    return;
-  }
-
-  if (targetTab) {
-    showPanel(targetTab);
-    return;
-  }
-
-  if (panelWindow.isVisible()) {
-    hidePanel();
-  } else {
-    showPanel();
-  }
-}
-
-function bindStateUpdates() {
-  stateManager.on("state", (state) => {
-    if (petWindow && !petWindow.isDestroyed()) {
-      petWindow.webContents.send("rovia:state", state);
-    }
-
-    if (panelWindow && !panelWindow.isDestroyed()) {
-      panelWindow.webContents.send("rovia:state", state);
-    }
-
-    updateStatusTray(state);
-  });
-}
-
-function registerIpc() {
-  ipcMain.handle("rovia:get-state", async () => stateManager.getPublicState());
-  ipcMain.handle("rovia:get-pet-bounds", async () =>
-    petWindow ? petWindow.getBounds() : null
-  );
-
-  ipcMain.handle("rovia:toggle-panel", async () => {
-    togglePanel();
-    return stateManager.getPublicState();
-  });
-
-  ipcMain.handle("rovia:open-panel-tab", async (_event, tab) => {
-    showPanel(tab);
-    return stateManager.getPublicState();
-  });
-
-  ipcMain.handle("rovia:backend", async (_event, action, payload = {}) => {
-    if (!stateManager?.backend?.isConfigured?.()) {
-      throw new Error("Backend API 还没有配置。");
-    }
-
-    switch (action) {
-      case "devices-status":
-        return stateManager.backend.fetchDevicesStatus();
-      case "devices-config":
-        return stateManager.backend.fetchDevicesConfig();
-      case "devices-scan":
-        return stateManager.backend.scanDevices(payload.timeout);
-      case "devices-configure":
-        return stateManager.backend.configureDevices(payload);
-      case "devices-disconnect":
-        return stateManager.backend.disconnectDevice(payload.deviceType);
-      case "devices-reconnect":
-        return stateManager.backend.reconnectDevice(payload.deviceType);
-      case "telemetry-latest":
-        return stateManager.backend.fetchLatestTelemetry();
-      default:
-        throw new Error(`Unsupported backend action: ${action}`);
-    }
-  });
-
-  ipcMain.handle("rovia:sign-in", async (_event, payload = {}) => {
-    await stateManager.signInWithPassword(payload);
-    return stateManager.getPublicState();
-  });
-
-  ipcMain.handle("rovia:sign-up", async (_event, payload = {}) => {
-    return stateManager.signUpWithPassword(payload);
-  });
-
-  ipcMain.handle("rovia:enter-demo", async () => {
-    await stateManager.enterDemoMode();
-    return stateManager.getPublicState();
-  });
-
-  ipcMain.handle("rovia:exit-demo", async () => {
-    await stateManager.exitDemoMode();
-    return stateManager.getPublicState();
-  });
-
-  ipcMain.handle("rovia:sign-out", async () => {
-    await stateManager.signOut();
-    return stateManager.getPublicState();
-  });
-
-  ipcMain.handle("rovia:action", async (_event, action, payload = {}) => {
-    switch (action) {
-      case "start-focus":
-        await stateManager.startFocus(payload);
-        break;
-      case "end-focus":
-        await stateManager.endFocusEarly();
-        break;
-      case "restart-focus":
-        await stateManager.restartFocus();
-        break;
-      case "acknowledge-completed":
-        await stateManager.acknowledgeCompleted();
-        break;
-      case "set-physio":
-        await stateManager.setPhysioState(payload);
-        break;
-      case "set-presence":
-        await stateManager.setPresenceState(payload.presenceState);
-        break;
-      case "toggle-sound":
-        await stateManager.toggleSound();
-        break;
-      case "set-camera-enabled":
-        await stateManager.setCameraEnabled(payload.cameraEnabled);
-        break;
-      case "create-todo":
-        await stateManager.createTodo({
-          title: payload.title,
-          tag: payload.tag,
-          scheduledAt: payload.scheduledAt
-        });
-        break;
-      case "update-todo":
-        await stateManager.updateTodoTitle(payload.todoId, payload.title);
-        break;
-      case "update-todo-tag":
-        await stateManager.updateTodoTag(payload.todoId, payload.tag);
-        break;
-      case "set-active-todo":
-        await stateManager.setActiveTodo(payload.todoId);
-        break;
-      case "mark-todo-done":
-        await stateManager.markTodoDone(payload.todoId);
-        break;
-      case "quit-app":
-        isQuitting = true;
-        app.quit();
-        break;
-      case "recenter-pet":
-        snapPetWindowToCorner();
-        break;
-      case "move-pet":
-        if (petWindow && typeof payload.x === "number" && typeof payload.y === "number") {
-          petWindow.setPosition(Math.round(payload.x), Math.round(payload.y), false);
-        }
-        break;
-      default:
-        break;
-    }
-
-    return stateManager.getPublicState();
-  });
-}
-
-async function bootstrap() {
-  await session.defaultSession.clearCache();
-  configureMediaPermissions();
-  const fallbackUserId =
-    process.env.ROVIA_USER_ID && process.env.ROVIA_USER_ID !== "demo-user"
-      ? process.env.ROVIA_USER_ID
-      : null;
-  const storage = new JsonStorage(
-    path.join(app.getPath("userData"), "rovia-state.json")
-  );
-  const authStorage = new JsonStorage(
-    path.join(app.getPath("userData"), "rovia-auth.json")
-  );
-  const supabase = new SupabaseService({
-    url: process.env.SUPABASE_URL,
-    anonKey: process.env.SUPABASE_ANON_KEY,
-    defaultUserId: fallbackUserId,
-    authStorage
-  });
-  await supabase.init();
-  const backendBaseUrl = deriveBackendBaseUrl({
-    explicitBaseUrl: process.env.ROVIA_BACKEND_URL || process.env.ADHD_API_URL,
-    fallbackWsUrl: process.env.ROVIA_SIDECAR_URL
-  });
-  const backend = new BackendHttpClient({
-    baseUrl: backendBaseUrl
-  });
-  let sidecarUrl = process.env.ROVIA_SIDECAR_URL;
-
-  if (!sidecarUrl && backendBaseUrl) {
-    try {
-      const parsed = new URL(backendBaseUrl);
-      parsed.protocol = parsed.protocol === "https:" ? "wss:" : "ws:";
-      parsed.pathname = "/ws/telemetry";
-      parsed.search = "";
-      parsed.hash = "";
-      sidecarUrl = parsed.toString();
-    } catch (_error) {
-      sidecarUrl = null;
+    if (existing) {
+      Object.assign(
+        existing,
+        normalizeTask(
+          {
+            ...existing,
+            ...payload,
+            updatedAt: Date.now()
+          },
+          getTodayKey()
+        )
+      );
+      saveTasksToDisk();
+      return existing;
     }
   }
 
-  stateManager = new RoviaStateManager({
-    storage,
-    supabase,
-    backend
-  });
-
-  await stateManager.init();
-  createPetWindow();
-  createPanelWindow();
-  createStatusTray();
-  bindStateUpdates();
-  registerIpc();
-  sidecarClient = new SidecarClient({
-    url: sidecarUrl || "ws://127.0.0.1:8765",
-    onEvent: (event) => {
-      const events = backendEventAdapter.adapt(event);
-      events.forEach((nextEvent) => {
-        stateManager.ingestSidecarEvent(nextEvent);
-      });
+  const task = normalizeTask(
+    {
+      ...payload,
+      id: payload.id || createTaskId(),
+      updatedAt: Date.now()
     },
-    onConnectionChange: (isConnected) => {
-      stateManager.setWearableConnection(isConnected);
-    }
-  });
-  sidecarClient.connect();
-  stateManager.emitState();
+    getTodayKey()
+  );
+  tasks.unshift(task);
+  saveTasksToDisk();
+  return task;
 }
 
-app.whenReady().then(async () => {
-  if (process.platform === "darwin" && app.dock) {
+app.whenReady().then(() => {
+  loadTasksFromDisk();
+
+  if (process.platform === "darwin") {
     app.dock.hide();
   }
 
-  await bootstrap();
-});
+  createTray();
+  createWindow();
+  screen.on("display-metrics-changed", () => {
+    positionWindow(mainWindow);
+    positionTaskPanel();
+  });
 
-app.on("before-quit", () => {
-  isQuitting = true;
-  if (stateManager) {
-    stateManager.destroy();
-  }
-  if (sidecarClient) {
-    sidecarClient.destroy();
-  }
-  if (statusTray) {
-    statusTray.destroy();
-    statusTray = null;
-  }
-});
+  app.on("activate", () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createWindow();
+      return;
+    }
 
-app.on("activate", () => {
-  if (petWindow) {
-    petWindow.show();
-  }
+    showPetWindow();
+  });
 });
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     app.quit();
   }
+});
+
+app.on("before-quit", () => {
+  isQuitting = true;
+});
+
+ipcMain.on("app:quit", () => {
+  app.quit();
+});
+
+ipcMain.on("app:toggle-pet", () => {
+  togglePetWindow();
+});
+
+ipcMain.on("panel:toggle", () => {
+  toggleTaskPanel();
+});
+
+ipcMain.on("panel:hide", () => {
+  if (!taskPanelWindow || taskPanelWindow.isDestroyed()) {
+    return;
+  }
+
+  taskPanelWindow.hide();
+});
+
+ipcMain.on("panel:set-mode", (_event, mode) => {
+  resizeTaskPanelForCalendar(mode === "calendar");
+});
+
+ipcMain.handle("tasks:list", async () => {
+  return normalizeTasksForView();
+});
+
+ipcMain.handle("tasks:save", async (_event, payload) => {
+  upsertTask(payload || {});
+  return normalizeTasksForView();
+});
+
+ipcMain.handle("tasks:delete", async (_event, taskId) => {
+  const index = tasks.findIndex((task) => task.id === taskId);
+
+  if (index >= 0) {
+    tasks.splice(index, 1);
+    saveTasksToDisk();
+  }
+
+  return normalizeTasksForView();
 });

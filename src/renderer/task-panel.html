@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Rovia Today Card</title>
+    <link rel="stylesheet" href="./task-panel.css" />
+  </head>
+  <body>
+    <div class="panel-shell">
+      <header class="topbar">
+        <div class="topbar__date">
+          <button id="prev-day" class="icon-button" type="button" aria-label="前一天">‹</button>
+          <div class="view-switch">
+            <div id="view-label" class="view-switch__name">Today</div>
+            <div id="view-date" class="view-switch__date">04/23</div>
+          </div>
+          <button id="next-day" class="icon-button" type="button" aria-label="后一天">›</button>
+        </div>
+
+        <div class="topbar__actions">
+          <button id="calendar-button" class="icon-button" type="button" aria-label="打开日历">
+            📅
+          </button>
+          <button id="collapse-panel" class="icon-button" type="button" aria-label="收起">
+            —
+          </button>
+          <button id="close-panel" class="icon-button" type="button" aria-label="关闭">
+            ×
+          </button>
+          <input id="date-picker" class="date-picker" type="date" />
+        </div>
+      </header>
+
+      <section class="quick-capture">
+        <div class="quick-capture__title">Rovia</div>
+        <div class="quick-capture__input">
+          <input
+            id="quick-input"
+            type="text"
+            placeholder="在此快速记录，回车创建"
+            autocomplete="off"
+          />
+          <button id="quick-add" class="quick-capture__add" type="button" aria-label="创建任务">
+            +
+          </button>
+        </div>
+      </section>
+
+      <section class="task-board">
+        <header class="task-board__header">
+          <div class="task-board__title">今日任务</div>
+          <div id="task-count" class="task-board__count">0 项</div>
+        </header>
+
+        <div id="task-list" class="task-list"></div>
+      </section>
+
+      <footer class="bottom-bar">
+        <button id="footer-calendar" class="bottom-bar__button" type="button">查看日历</button>
+        <button id="toggle-completed" class="bottom-bar__button" type="button">查看已完成</button>
+        <button id="open-full-app" class="bottom-bar__button bottom-bar__button--primary" type="button">
+          打开完整 App
+        </button>
+      </footer>
+    </div>
+
+    <div id="editor-overlay" class="editor-overlay is-hidden">
+      <div class="editor-overlay__backdrop"></div>
+      <section class="editor-sheet">
+        <header class="editor-sheet__header">
+          <div>
+            <div class="editor-sheet__eyebrow">任务编辑</div>
+            <div id="editor-title" class="editor-sheet__title">新任务</div>
+          </div>
+          <button id="close-editor" class="icon-button" type="button" aria-label="关闭编辑">
+            ×
+          </button>
+        </header>
+
+        <form id="task-form" class="task-form">
+          <input id="task-id" type="hidden" />
+
+          <div class="field field--subtasks">
+            <div class="field__header">
+              <span>子任务</span>
+              <button id="add-checklist-item" class="ghost-button" type="button">新增一条</button>
+            </div>
+            <div id="checklist-editor" class="checklist-editor"></div>
+          </div>
+
+          <div class="field-row">
+            <label class="field">
+              <span>分类</span>
+              <select id="task-category">
+                <option>未分类</option>
+                <option>机械重复</option>
+                <option>创意设计</option>
+                <option>深度思考</option>
+                <option>沟通整理</option>
+                <option>执行推进</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>状态</span>
+              <select id="task-status">
+                <option>未开始</option>
+                <option>进行中</option>
+                <option>阻塞中</option>
+                <option>已完成</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="field-row">
+            <label class="field">
+              <span>重要等级</span>
+              <select id="task-priority">
+                <option>低</option>
+                <option selected>普通</option>
+                <option>高</option>
+                <option>最高</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>截止日期</span>
+              <input id="task-due-date" type="date" />
+            </label>
+          </div>
+
+          <label class="field">
+            <span>时间</span>
+            <input id="task-time" type="time" />
+          </label>
+
+          <label class="field">
+            <span>任务说明</span>
+            <textarea
+              id="task-summary"
+              rows="4"
+              placeholder="写下你下次回来时最需要看到的上下文"
+            ></textarea>
+          </label>
+
+          <div class="task-form__actions">
+            <button id="delete-task" class="ghost-button" type="button">删除任务</button>
+            <button class="primary-button" type="submit">保存任务</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div id="calendar-overlay" class="calendar-overlay is-hidden">
+      <div class="calendar-overlay__backdrop"></div>
+      <section class="calendar-sheet">
+        <header class="calendar-sheet__header">
+          <div>
+            <div class="calendar-sheet__eyebrow">Calendar</div>
+            <div id="calendar-month-label" class="calendar-sheet__title">April 2026</div>
+          </div>
+
+          <div class="calendar-sheet__actions">
+            <button id="calendar-prev-month" class="icon-button" type="button" aria-label="上个月">
+              ‹
+            </button>
+            <button id="calendar-today" class="ghost-button" type="button">Today</button>
+            <button id="calendar-next-month" class="icon-button" type="button" aria-label="下个月">
+              ›
+            </button>
+            <button id="calendar-close" class="icon-button" type="button" aria-label="关闭日历">
+              ×
+            </button>
+          </div>
+        </header>
+
+        <div class="calendar-weekdays">
+          <span>Sun</span>
+          <span>Mon</span>
+          <span>Tue</span>
+          <span>Wed</span>
+          <span>Thu</span>
+          <span>Fri</span>
+          <span>Sat</span>
+        </div>
+
+        <div id="calendar-days" class="calendar-days"></div>
+      </section>
+    </div>
+
+    <script src="./task-panel.js"></script>
+  </body>
+</html>
